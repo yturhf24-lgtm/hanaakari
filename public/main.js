@@ -161,7 +161,8 @@ let myId = -1, edition = null;
 const CROWDED = 40; // これより多いときは、出入りのお知らせを出さない
 const count = () => { $('status').textContent = `村にいる人: ${crowd.people.size + 1}人`; };
 const net = createNet({
-  welcome({ id, edition: now, people }) {
+  welcome({ id, edition: now, people, pace }) {
+    crowd.pace = pace / 1000;
     crowd.clear();
     myId = id;
     for (const p of people) if (p[0] !== id) crowd.add(...p);
@@ -170,13 +171,16 @@ const net = createNet({
     if (edition && edition !== now) $('update').hidden = false; // 遊んでいる間に新しい版が出た
     edition = now;
   },
+  news(list) { for (const [type, value] of list) this[type](value); count(); },
   join(p) {
+    if (p[0] === myId) return;
+    const known = crowd.people.has(p[0]); // 入ったときの名簿に、もうのっていた人
     crowd.add(...p);
-    if (crowd.people.size < CROWDED) log(`${p[1]}さんが来ました`);
-    count();
+    if (!known && crowd.people.size < CROWDED) log(`${p[1]}さんが来ました`);
   },
-  leave(id) { crowd.remove(id); count(); },
-  place: crowd.place,
+  leave(id) { crowd.remove(id); },
+  pace(ms) { crowd.pace = ms / 1000; },
+  place: (...spot) => crowd.place(...spot),
   chat({ id, name: who, text }) {
     const a = id === myId ? me : crowd.people.get(id);
     if (a) say(a, text);
@@ -622,7 +626,7 @@ const tick = () => {
     const p = me.root.position;
     physics.stand(p, dt);
     animatePerson(me, moving, dt);
-    if ((sendTimer += dt) > 0.2) { sendTimer = 0; net.move(p.x, p.z, me.root.rotation.y); }
+    if ((sendTimer += dt) > crowd.pace * 0.8) { sendTimer = 0; net.move(p.x, p.z, me.root.rotation.y); }
     crowd.update(dt, camera.position);
     const { yaw, pitch } = controls.view;
     if (controls.view.free) {

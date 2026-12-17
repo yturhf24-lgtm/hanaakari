@@ -66,6 +66,7 @@ export function createCrowd(scene, max, floorY, light) {
 
   return {
     people,
+    pace: 0.25, // 近くの人の知らせが来る間隔(秒)
     add(id, name, hue, x, z, r) {
       this.remove(id);
       const root = new THREE.Group();
@@ -92,7 +93,7 @@ export function createCrowd(scene, max, floorY, light) {
       a.from = jump ? { x, z } : { x: p.x, z: p.z };
       a.to = { x, z };
       a.time = 0;
-      a.span = far ? 2.6 : 0.3;
+      a.span = far ? 2.6 : this.pace * 1.2;
       a.turn = r;
     },
     update(dt, eye) {
