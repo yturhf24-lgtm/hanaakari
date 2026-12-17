@@ -14,6 +14,8 @@ import { createVegetation, wind, keepOut } from './vegetation.js';
 import { createWeeds } from './rice.js';
 import { createBuildings } from './buildings.js';
 import { createLife, createPerson, animatePerson, textSprite } from './life.js';
+import { createCrowd } from './crowd.js';
+import { createNet } from './net.js';
 import { createControls } from './controls.js';
 import { breathe, progress, within, failed } from './loading.js';
 import { enableSound, toggleSound, setTime, setRiverDistance } from './sound.js';
@@ -154,78 +156,40 @@ function createGhost(person) {
     person.root.traverse((o) => { if (o.isSprite) o.visible = !on; });
   };
 }
-let session = null;
-const others = new Map();
-
-function post(data) {
-  if (session) return fetch('/action', { method: 'POST', body: JSON.stringify({ ...session, ...data }) }).catch(() => {});
-}
-function connect(name, hue) {
-  const who = `name=${encodeURIComponent(name)}&color=${hue}`, hear = {};
-  const on = (type, fn) => { hear[type] = fn; };
-  const lost = (text) => { session = null; $('status').textContent = text; };
-  const RETRY = '接続が切れました。つなぎ直しています…';
-  // ふつうは、つなぎっぱなしで知らせを受け取る
-  function stream() {
-    const events = new EventSource(`/events?${who}`);
-    let heard = false;
-    for (const type in hear) events.addEventListener(type, (e) => { heard = true; hear[type](JSON.parse(e.data)); });
-    events.onerror = () => {
-      lost(RETRY);
-      if (events.readyState === EventSource.CLOSED) setTimeout(stream, 5000); // 満員などで断られたとき
-    };
-    // それが届かない公開方法では、取りに行くやり方に替える
-    setTimeout(() => { if (!heard) { events.close(); ask(); } }, 6000);
-  }
-  async function ask() {
-    for (;;) {
-      try {
-        const r = await fetch(session ? '/action' : `/join?${who}`, session ? { method: 'POST', body: JSON.stringify({ ...session, type: 'poll' }) } : undefined);
-        if (r.status === 403) { session = null; continue; }
-        if (!r.ok) { lost(r.status === 503 || r.status === 429 ? '満員です。空いたら入ります' : RETRY); await pause(5000); continue; }
-        for (const [type, data] of await r.json()) hear[type]?.(data);
-        await pause(90);
-      } catch { $('status').textContent = RETRY; await pause(2000); }
-    }
-  }
-  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-  on('welcome', (data) => {
-    for (const o of others.values()) scene.remove(o.root);
-    others.clear();
-    session = data;
-  });
-  on('state', (list) => {
-    for (const p of list) {
-      if (p.id === session?.id) continue;
-      let o = others.get(p.id);
-      if (!o) {
-        o = createAvatar(p.name, p.color);
-        o.root.position.set(p.x, floorY(p.x, p.z), p.z);
-        others.set(p.id, o);
-        log(`${p.name}さんが来ました`);
-      }
-      o.target = p;
-    }
-    $('status').textContent = `村にいる人: ${list.length}人`;
-  });
-  on('leave', ({ id }) => {
-    const o = others.get(id);
-    if (o) scene.remove(o.root);
-    others.delete(id);
-  });
-  on('chat', ({ id, name: who, text }) => {
-    const a = id === session?.id ? me : others.get(id);
+const crowd = createCrowd(scene, 512, floorY, light);
+let myId = -1, edition = null;
+const CROWDED = 40; // これより多いときは、出入りのお知らせを出さない
+const count = () => { $('status').textContent = `村にいる人: ${crowd.people.size + 1}人`; };
+const net = createNet({
+  welcome({ id, edition: now, people }) {
+    crowd.clear();
+    myId = id;
+    for (const p of people) if (p[0] !== id) crowd.add(...p);
+    net.fresh();
+    count();
+    if (edition && edition !== now) $('update').hidden = false; // 遊んでいる間に新しい版が出た
+    edition = now;
+  },
+  join(p) {
+    crowd.add(...p);
+    if (crowd.people.size < CROWDED) log(`${p[1]}さんが来ました`);
+    count();
+  },
+  leave(id) { crowd.remove(id); count(); },
+  place: crowd.place,
+  chat({ id, name: who, text }) {
+    const a = id === myId ? me : crowd.people.get(id);
     if (a) say(a, text);
     log(`${who}: ${text}`);
-  });
-  on('emote', ({ id, emote: kind }) => {
-    const a = others.get(id);
+  },
+  emote({ id, emote: kind }) {
+    const a = crowd.people.get(id);
     if (a) emote(a, kind);
-  });
-  if (location.hostname.endsWith('.trycloudflare.com')) ask();
-  else stream();
-  addEventListener('pagehide', () => { if (session) navigator.sendBeacon('/action', JSON.stringify({ ...session, type: 'leave' })); });
-}
+  },
+  full() { $('status').textContent = '満員です。空いたら入ります'; },
+  lost() { $('status').textContent = '接続が切れました。つなぎ直しています…'; },
+});
+$('update').onclick = () => location.reload();
 
 // ---- 調べる・話す ----
 let talkTimer = 0;
@@ -282,7 +246,7 @@ function doEmote(kind) {
   controls.stop();
   emote(me, kind);
   if (kind === 'yahoo') say(me, 'ヤッホー！');
-  post({ type: 'emote', emote: kind });
+  net.say('emote', kind);
 }
 document.querySelectorAll('[data-emote]').forEach((b) => (b.onclick = () => { b.blur(); $('emotes').hidden = true; doEmote(b.dataset.emote); }));
 
@@ -300,7 +264,7 @@ $('say').onkeydown = (e) => e.code === 'Escape' && closeChat();
 $('chat').onsubmit = (e) => {
   e.preventDefault();
   const text = $('say').value.trim();
-  if (text) post({ type: 'chat', text });
+  if (text) net.say('chat', text);
   $('say').value = '';
   closeChat();
 };
@@ -449,7 +413,7 @@ function drawMap() {
     map.stroke();
     map.restore();
   };
-  for (const o of others.values()) dot(o.root.position.x, o.root.position.z, 5, '#3a7bd5', o.root.rotation.y);
+  for (const o of crowd.people.values()) dot(o.root.position.x, o.root.position.z, 5, '#3a7bd5', o.root.rotation.y);
   dot(me.root.position.x, me.root.position.z, 8, '#e0402c', me.root.rotation.y);
 }
 $('map').onclick = () => $('map').classList.toggle('big');
@@ -473,7 +437,7 @@ $('start').onsubmit = (e) => {
   // 駅前から。ほかの人と重ならないように、少しずつずらす
   let sx = 1, sz = 201;
   for (let i = 0; i < 40; i++) {
-    const x = (Math.random() - 0.5) * 7, z = 198 + Math.random() * 8;
+    const x = (Math.random() - 0.5) * 7, z = 187 + Math.random() * 19;
     if (!physics.blocked(x, z, 0.5)) { sx = x; sz = z; break; }
   }
   me.root.position.set(sx, height(sx, sz), sz);
@@ -486,7 +450,7 @@ $('start').onsubmit = (e) => {
     if (!localStorage.getItem('guided')) { $('guide').hidden = false; localStorage.setItem('guided', '1'); }
   } catch {}
   enableSound();
-  connect(name, hueValue());
+  net.join(name, hueValue());
   controls.view.yaw = gaze.yaw = Math.PI; // 駅の方を向いて始まる
 };
 
@@ -507,7 +471,7 @@ function walk(dt) {
   physics.move(p, vel.x * dt, vel.z * dt, R);
   // 動物やほかの人とは重ならない
   for (const a of life.walkers) bump(p, a.g.position, a.r + R);
-  for (const o of others.values()) bump(p, o.root.position, 0.7);
+  for (const o of crowd.people.values()) bump(p, o.root.position, 0.7);
   // 走っている電車
   const train = town.train;
   if (train.visible && Math.abs(p.x - train.position.x) < 8.75 + R && Math.abs(p.z - train.position.z) < 1.45 + R) {
@@ -639,7 +603,7 @@ function prepare(budget, now = false) {
 
 const clock = new THREE.Clock();
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), focus = new THREE.Vector3();
-let sendTimer = 0, sentSpot = '', sending = false;
+let sendTimer = 0;
 const tick = () => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
@@ -658,26 +622,8 @@ const tick = () => {
     const p = me.root.position;
     physics.stand(p, dt);
     animatePerson(me, moving, dt);
-    if ((sendTimer += dt) > 0.1) {
-      sendTimer = 0;
-      const spot = [p.x.toFixed(2), p.z.toFixed(2), me.root.rotation.y.toFixed(2), session?.id].join();
-      if (spot !== sentSpot && !sending) { // 動いたときだけ、前の分が届いてから送る
-        sentSpot = spot;
-        sending = true;
-        Promise.resolve(post({ type: 'move', x: p.x, z: p.z, r: me.root.rotation.y })).finally(() => (sending = false));
-      }
-    }
-    for (const o of others.values()) {
-      const q = o.root.position;
-      const dx = o.target.x - q.x, dz = o.target.z - q.z;
-      const k = Math.min(1, dt * 12);
-      q.x += dx * k;
-      q.z += dz * k;
-      q.y = floorY(q.x, q.z);
-      o.root.rotation.y = o.target.r;
-      o.root.visible = Math.hypot(q.x - camera.position.x, q.z - camera.position.z) > 0.7; // 重なった人で前が見えなくならないように
-      animatePerson(o, Math.hypot(dx, dz) > 0.15, dt);
-    }
+    if ((sendTimer += dt) > 0.2) { sendTimer = 0; net.move(p.x, p.z, me.root.rotation.y); }
+    crowd.update(dt, camera.position);
     const { yaw, pitch } = controls.view;
     if (controls.view.free) {
       controls.fly(flyPos, dt);
@@ -703,7 +649,7 @@ const tick = () => {
       const { yaw: gy, pitch: gp } = gaze;
       camera.lookAt(look.set(camera.position.x - Math.sin(gy) * Math.cos(gp), camera.position.y - Math.sin(gp), camera.position.z - Math.cos(gy) * Math.cos(gp)));
     }
-    drawMap();
+    if (frame % 3 === 0) drawMap();
     focus.copy(p);
     if (controls.view.free) { // 飛んでいるときは、見ている先を細かく描く
       focus.set(flyPos.x - Math.sin(yaw) * 18, 0, flyPos.z - Math.cos(yaw) * 18);

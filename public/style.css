@@ -71,3 +71,5 @@ dt { font-weight: bold; color: #ffd27a; margin-top: 6px; }
   #log li:nth-last-child(n+4) { display: none; }
   #map { width: 74px; height: 116px; }
 }
+
+#update { position: fixed; left: 50%; top: calc(var(--t) + 46px); transform: translateX(-50%); z-index: 3; padding: 10px 16px; background: #c9402c; }
