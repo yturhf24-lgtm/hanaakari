@@ -5,11 +5,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const ws = require('./ws.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
-const MAX_PLAYERS = 40;
-const MAX_PER_HOME = 8; // 同じ回線から入れる人数
+const MAX_PLAYERS = Math.min(500, Number(process.env.MAX_PLAYERS) || 300);
+const MAX_PER_HOME = Number(process.env.MAX_PER_HOME) || 40; // 同じ回線から入れる人数(学校やスマホ回線は、大勢が同じ住所になる)
+const TICK = 250;      // 近くの人の動きを送る間隔(ミリ秒)
+const FAR_EVERY = 10;  // 遠くの人の動きは、この回数に1回
+const NEAR = 24;       // 細かく送る、近くの人の数
+const CROWD = 40;      // これより多いときは、おしゃべりは近くの人にだけ届く
+const HEAR = 60;       // その届くきょり(メートル)
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.hdr': 'application/octet-stream', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
@@ -17,112 +23,126 @@ const TYPES = {
 const SQUEEZE = ['.html', '.js', '.css', '.gltf', '.bin']; // 縮めて送る種類
 const EMOTES = ['wave', 'sit', 'yahoo'];
 
-const players = new Map(); // id -> プレイヤー
+const slots = new Array(512).fill(null); // 番号 -> プレイヤー
+const players = new Set();
+let version = 0; // だれかが動くたびに増える
 
-function send(player, event, data) {
-  if (player.res) return player.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  // 取りに来る人の分はためておく。位置は最新だけでよい
-  if (event === 'state') player.mail = player.mail.filter((m) => m[0] !== 'state');
-  player.mail.push([event, data]);
-  if (player.mail.length > 200) player.mail.shift();
-  player.wake?.();
+const tell = (p, type, data) => p.line.write(ws.frame(JSON.stringify([type, data])));
+function broadcast(type, data, who = players) {
+  const packet = ws.frame(JSON.stringify([type, data]));
+  for (const p of who) p.line.write(packet);
 }
-function broadcast(event, data) {
-  for (const p of players.values()) send(p, event, data);
-}
-const view = (p) => ({ id: p.id, name: p.name, color: p.color, x: p.x, z: p.z, r: p.r });
+const card = (p) => [p.slot, p.name, p.color, p.x, p.z, p.r];
 const clean = (text, max) => String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
 const num = (v, min, max) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : 0);
 // 公開先の中継を通るときは、中継が最後に書き足した住所を見る
 const home = (req) => req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
 
-// 位置をまとめて配信。だれも動いていないときは送らない
-let told = '';
+// 1人の位置を5バイトに詰める: 番号9、x12、z13、向き6ビット(10cm刻み)
+const turn = Math.PI * 2;
+function put(buf, at, p) {
+  const x = Math.round((p.x + 150) * 10), z = Math.round((p.z + 90) * 10), r = Math.round((((p.r % turn) + turn) % turn) / turn * 64) % 64;
+  buf.writeUIntBE(((p.slot * 4096 + x) * 8192 + z) * 64 + r, at, 5);
+}
+const far2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+
+// 動いた人の分だけを送る。近くの人は細かく、遠くの人はたまに
+let beat = 0;
+const room = Buffer.alloc(1 + 512 * 5);
+function deliver(p, list, kind) {
+  let n = 1;
+  for (const q of list) {
+    if (q === p || p.sent[q.slot] === q.version || slots[q.slot] !== q) continue;
+    p.sent[q.slot] = q.version;
+    put(room, n, q);
+    n += 5;
+  }
+  if (n === 1) return;
+  room[0] = kind;
+  p.line.write(ws.frame(room.subarray(0, n)));
+}
 setInterval(() => {
-  if (!players.size) return;
-  const all = [...players.values()].map(view), now = JSON.stringify(all);
-  if (now === told) return;
-  told = now;
-  broadcast('state', all);
-}, 100);
-// 静かなときも、接続が切られないように合図を送る
-setInterval(() => { for (const p of players.values()) p.res?.write(':\n\n'); }, 20000);
-// 取りに来なくなった人は、村を出たことにする
-setInterval(() => { for (const p of players.values()) if (!p.res && !p.wake && Date.now() - p.seen > 15000) leave(p); }, 5000);
-function leave(player) {
-  if (players.delete(player.id)) broadcast('leave', { id: player.id });
-}
+  beat++;
+  for (const p of players) {
+    if (p.hidden || p.line.backlog > 16384) continue; // 画面を見ていない人、通信が遅い人には、あとでまとめて
+    if ((beat + p.slot) % 5 === 0 || !p.near) p.near = [...players].filter((q) => q !== p).map((q) => [far2(p, q), q]).sort((a, b) => a[0] - b[0]).slice(0, NEAR).map((e) => e[1]);
+    deliver(p, p.near, 1);
+    if ((beat + p.slot) % FAR_EVERY === 0) deliver(p, players, 2);
+  }
+}, TICK);
+// 静かなときも合図を送り、返事のない人は村を出たことにする
+setInterval(() => {
+  const now = Date.now();
+  for (const p of [...players]) now - p.line.seen > 75000 ? p.line.end() : p.line.write(ws.PING);
+}, 25000);
 
-function connect(req, res, url) {
-  if (players.size >= MAX_PLAYERS) return res.writeHead(503).end('満員です');
+function connect(req, socket, head, url) {
   const from = home(req);
-  if ([...players.values()].filter((p) => p.from === from).length >= MAX_PER_HOME) return res.writeHead(429).end('この回線からの人数がいっぱいです');
-  const stream = url.pathname === '/events';
-  if (stream) res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
-  const hue = Number(url.searchParams.get('color'));
-  const player = {
-    id: crypto.randomUUID(),
-    token: crypto.randomUUID(),
+  let player = null;
+  const line = ws.accept(req, socket, head, {
+    message: (data) => player && hear(player, data),
+    close() {
+      if (!player) return;
+      players.delete(player);
+      slots[player.slot] = null;
+      broadcast('leave', player.slot);
+    },
+  });
+  if (!line) return;
+  let same = 0;
+  for (const p of players) if (p.from === from) same++;
+  if (players.size >= MAX_PLAYERS || same >= MAX_PER_HOME) {
+    line.write(ws.frame(JSON.stringify(['full', null])));
+    return setTimeout(() => line.end(), 1000);
+  }
+  player = {
+    line, from, slot: slots.indexOf(null),
     name: clean(url.searchParams.get('name'), 10) || '名なし',
-    color: num(hue, 0, 1),
-    x: 1, z: 201, r: Math.PI,
-    lastChat: 0, lastEmote: 0,
-    from, res: stream ? res : null, mail: [], wake: null, seen: Date.now(),
+    color: Math.round(num(Number(url.searchParams.get('color')), 0, 1) * 100) / 100,
+    x: 1, z: 201, r: Math.PI, version: ++version,
+    sent: new Uint32Array(512), near: null, hidden: false,
+    lastChat: 0, lastEmote: 0, quota: 0, quotaAt: 0,
   };
-  players.set(player.id, player);
-  send(player, 'welcome', { id: player.id, token: player.token });
-  broadcast('state', [...players.values()].map(view));
-  if (stream) res.on('close', () => leave(player));
-  else collect(player, res);
+  broadcast('join', card(player));
+  players.add(player);
+  slots[player.slot] = player;
+  for (const q of players) player.sent[q.slot] = q.version;
+  tell(player, 'welcome', { id: player.slot, edition, people: [...players].map(card) });
 }
 
-// ためた知らせを渡す。なければ少し待つ(つなぎっぱなしの通信が使えない公開方法のため)
-function collect(player, res) {
-  player.wake?.(); // 前の待ちは終わらせる
-  player.seen = Date.now();
-  const done = () => {
-    clearTimeout(timer);
-    if (player.wake === done) player.wake = null;
-    player.seen = Date.now();
-    if (res.destroyed || res.writableEnded) return;
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(player.mail.splice(0)));
-  };
-  const timer = setTimeout(done, 20000);
-  if (player.mail.length) return done();
-  player.wake = done;
-  res.on('close', () => { if (player.wake === done) { clearTimeout(timer); player.wake = null; } });
+const round = (v) => Math.round(v * 10) / 10;
+function hear(p, data) {
+  const now = Date.now();
+  if (now - p.quotaAt > 1000) { p.quotaAt = now; p.quota = 0; }
+  if (++p.quota > 40) return p.line.end(); // 送りすぎ
+  if (typeof data !== 'string') { // 位置
+    if (data.length !== 5) return;
+    const v = data.readUIntBE(0, 5);
+    const x = round(num((Math.floor(v / 524288) % 4096) / 10 - 150, -148, 148)), z = round(num((Math.floor(v / 64) % 8192) / 10 - 90, -86, 368)), r = (v % 64) / 64 * turn;
+    if (x !== p.x || z !== p.z || r !== p.r) Object.assign(p, { x, z, r, version: ++version });
+    return;
+  }
+  let msg;
+  try { msg = JSON.parse(data); } catch { return; }
+  if (!Array.isArray(msg)) return;
+  const [type, value] = msg;
+  const around = () => (players.size <= CROWD ? players : [...players].filter((q) => far2(p, q) < HEAR * HEAR));
+  if (type === 'hidden') p.hidden = !!value;
+  else if (type === 'chat' && now - p.lastChat > 800) {
+    const text = clean(value, 40);
+    if (text) { p.lastChat = now; broadcast('chat', { id: p.slot, name: p.name, text }, around()); }
+  } else if (type === 'emote' && EMOTES.includes(value) && now - p.lastEmote > 500) {
+    p.lastEmote = now;
+    broadcast('emote', { id: p.slot, emote: value }, around());
+  }
 }
 
-function action(req, res) {
-  let body = '';
-  req.on('data', (chunk) => {
-    body += chunk;
-    if (body.length > 2000) req.destroy();
-  });
-  req.on('error', () => {});
-  req.on('end', () => {
-    let msg;
-    try { msg = JSON.parse(body); } catch { return res.writeHead(400).end(); }
-    const p = players.get(msg?.id);
-    if (!p || p.token !== msg.token) return res.writeHead(403).end();
-    if (msg.type === 'poll') return p.res ? res.writeHead(409).end() : collect(p, res);
-    if (msg.type === 'leave') { if (!p.res) leave(p); return res.writeHead(204).end(); }
-    const now = Date.now();
-    if (msg.type === 'move') {
-      p.x = num(msg.x, -148, 148);
-      p.z = num(msg.z, -86, 368);
-      p.r = num(msg.r, -10, 10);
-    } else if (msg.type === 'chat' && now - p.lastChat > 800) {
-      const text = clean(msg.text, 40);
-      if (text) { p.lastChat = now; broadcast('chat', { id: p.id, name: p.name, text }); }
-    } else if (msg.type === 'emote' && EMOTES.includes(msg.emote) && now - p.lastEmote > 500) {
-      p.lastEmote = now;
-      broadcast('emote', { id: p.id, emote: msg.emote });
-    }
-    res.writeHead(204).end();
-  });
-}
+// ゲームの版。新しくしたとき、開いたままの人に読み直しをすすめるのに使う
+const edition = (() => {
+  const sum = crypto.createHash('sha1');
+  for (const f of fs.readdirSync(PUBLIC).filter((f) => /\.(js|css|html)$/.test(f)).sort()) sum.update(f).update(fs.readFileSync(path.join(PUBLIC, f)));
+  return sum.digest('hex').slice(0, 10);
+})();
 
 // 一度縮めたファイルは覚えておく
 const packed = new Map();
@@ -177,9 +197,14 @@ http.createServer((req, res) => {
   res.on('error', () => {});
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch { return res.writeHead(400).end(); } // おかしな住所が来ても落ちない
-  if (req.method === 'GET' && (url.pathname === '/events' || url.pathname === '/join')) return connect(req, res, url);
-  if (req.method === 'POST' && url.pathname === '/action') return action(req, res);
+  if (url.pathname === '/stats') return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ people: players.size, sentMB: Math.round(ws.stats.sent / 1e5) / 10, hours: Math.round(process.uptime() / 360) / 10 }));
   serve(req, res, url.pathname);
+}).on('upgrade', (req, socket, head) => {
+  socket.on('error', () => {});
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { return socket.destroy(); }
+  if (url.pathname !== '/ws') return socket.destroy();
+  connect(req, socket, head, url);
 }).listen(PORT, () => {
   console.log(`花灯り村サーバー起動: http://localhost:${PORT}`);
   for (const list of Object.values(os.networkInterfaces())) {
