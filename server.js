@@ -9,8 +9,8 @@ const ws = require('./ws.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
-const MAX_PLAYERS = Math.min(500, Number(process.env.MAX_PLAYERS) || 500);
-const MAX_PER_HOME = Number(process.env.MAX_PER_HOME) || 600; // 同じ回線から入れる人数(学校やスマホ回線は、大勢が同じ住所になる)
+const MAX_PLAYERS = Math.min(1000, Number(process.env.MAX_PLAYERS) || 600);
+const MAX_PER_HOME = Number(process.env.MAX_PER_HOME) || 700; // 同じ回線から入れる人数(学校やスマホ回線は、大勢が同じ住所になる)
 const FAR = 2500;      // 遠くの人の動きを送る間隔(ミリ秒)
 const NEAR = 24;       // 細かく送る、近くの人の数
 const CROWD = 40;      // これより多いときは、おしゃべりは近くの人にだけ届く
@@ -22,7 +22,7 @@ const TYPES = {
 const SQUEEZE = ['.html', '.js', '.css', '.gltf', '.bin']; // 縮めて送る種類
 const EMOTES = ['wave', 'sit', 'yahoo'];
 
-const slots = new Array(512).fill(null); // 番号 -> プレイヤー
+const slots = new Array(1024).fill(null); // 番号 -> プレイヤー
 const players = new Set();
 let version = 0; // だれかが動くたびに増える
 
@@ -38,11 +38,11 @@ const num = (v, min, max) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v
 // 公開先の中継を通るときは、中継が最後に書き足した住所を見る
 const home = (req) => req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
 
-// 1人の位置を5バイトに詰める: 番号9、x12、z13、向き6ビット(10cm刻み)
+// 1人の位置を5バイトに詰める: 番号10、x12、z13、向き5ビット(10cm刻み)
 const turn = Math.PI * 2;
 function put(buf, at, p) {
-  const x = Math.round((p.x + 150) * 10), z = Math.round((p.z + 90) * 10), r = Math.round((((p.r % turn) + turn) % turn) / turn * 64) % 64;
-  buf.writeUIntBE(((p.slot * 4096 + x) * 8192 + z) * 64 + r, at, 5);
+  const x = Math.round((p.x + 150) * 10), z = Math.round((p.z + 90) * 10), r = Math.round((((p.r % turn) + turn) % turn) / turn * 32) % 32;
+  buf.writeUIntBE(((p.slot * 4096 + x) * 8192 + z) * 32 + r, at, 5);
 }
 const far2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
@@ -58,7 +58,7 @@ function choosePace() {
 }
 setInterval(choosePace, 3000);
 let beat = 0;
-const room = Buffer.alloc(1 + 512 * 5);
+const room = Buffer.alloc(1 + 1024 * 5);
 function deliver(p, list, kind) {
   let n = 1;
   for (const q of list) {
@@ -119,7 +119,7 @@ function connect(req, socket, head, url) {
     name: clean(url.searchParams.get('name'), 10) || '名なし',
     color: Math.round(num(Number(url.searchParams.get('color')), 0, 1) * 100) / 100,
     x: 1, z: 201, r: Math.PI, version: ++version,
-    sent: new Uint32Array(512), near: null, hidden: false, fresh: true,
+    sent: new Uint32Array(1024), near: null, hidden: false, fresh: true,
     lastChat: 0, lastEmote: 0, quota: 0, quotaAt: 0,
   };
   news.push(['join', card(player)]);
