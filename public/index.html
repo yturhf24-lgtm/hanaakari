@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>花灯り村</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  } }</script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <form id="start" class="panel">
+    <h1>花灯り村</h1>
+    <p>山あいの小さな村で、のんびりすごそう。</p>
+    <input id="name" maxlength="10" placeholder="なまえ" autocomplete="off">
+    <label>服の色 <input id="color" type="range" min="0" max="100" value="60"><span id="swatch"></span></label>
+    <button id="go" disabled>村を作っています…</button>
+  </form>
+
+  <div id="hud" hidden>
+    <div id="status"></div>
+    <div id="top">
+      <button id="time">☀️ 昼</button>
+      <button id="free" aria-label="フリーカメラ">🎥</button>
+      <button id="quality" aria-label="高画質の切り替え">✨</button>
+      <button id="soft" aria-label="ぼかしの強さ">ぼかし 弱</button>
+      <button id="mute" aria-label="音の切り替え">🔊</button>
+      <button id="help" aria-label="操作の説明">？</button>
+    </div>
+    
+    <canvas id="map" width="300" height="470" aria-label="地図"></canvas>
+    <ul id="log"></ul>
+    <div id="talk" hidden></div>
+    <button id="act" hidden></button>
+    <div id="actions">
+      <button id="talkbtn">💬<span>チャット</span></button>
+      <button id="mood">😀<span>しぐさ</span></button>
+      <button id="jump">⤴<span>ジャンプ</span></button>
+      <button id="run">🏃<span>走る</span></button>
+    </div>
+    <div id="emotes" hidden>
+      <button data-emote="yahoo">📣<span>ヤッホー</span></button>
+      <button data-emote="sit">🧘<span>すわる</span></button>
+      <button data-emote="wave">👋<span>手ふり</span></button>
+    </div>
+    <form id="chat" hidden><input id="say" maxlength="40" placeholder="おしゃべり" autocomplete="off" enterkeyhint="send"><button>送る</button></form>
+    <div id="fly" hidden>
+      <button id="up">▲</button>
+      <button id="down">▼</button>
+      <button id="hideui">画面を消す</button>
+      <p>WASD：移動／Space・Q：上下／Shift：速く／ホイール：速さ／F：もどる</p>
+    </div>
+    <div id="aim" hidden></div>
+    <div id="stick" hidden><div id="knob"></div></div>
+  </div>
+
+  <div id="guide" class="panel" hidden>
+    <h2>あそびかた</h2>
+    <dl>
+      <dt>スマホ・タブレット</dt>
+      <dd>左側をなぞる：歩く（大きく倒すと走る）<br>右側をなぞる：まわりを見る<br>地面をタップ：そこへ歩く<br>⤴：ジャンプ</dd>
+      <dt>パソコン</dt>
+      <dd>画面をクリック：マウスで見回す（Escで戻る）<br>WASD・矢印：歩く（Shiftか、Wを2回で走る）<br>Space：ジャンプ／E・クリック：調べる<br>ドラッグ・Q・R：クリックせずに見回す<br>Enter：おしゃべり／1・2・3：しぐさ<br>F・🎥：フリーカメラ（H：画面の表示を消す）</dd>
+      <dt>画面</dt>
+      <dd>ぼかし：遠くのぼけの強さ（弱・強・なし）<br>✨：映像効果</dd>
+      <dd><label>見回す速さ <input id="speed" type="range" min="40" max="220" value="100"></label></dd>
+    </dl>
+    <button id="close">とじる</button>
+  </div>
+
+  <script type="module" src="main.js" onerror="document.getElementById('go').textContent='通信できませんでした。ページを読み直してください'"></script>
+</body>
+</html>
