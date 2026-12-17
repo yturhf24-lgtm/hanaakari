@@ -26,7 +26,7 @@ export function createNet(hear) {
     const far = view.getUint8(0) === 2;
     for (let i = 1; i < view.byteLength; i += 5) {
       const v = view.getUint8(i) * 4294967296 + view.getUint32(i + 1);
-      hear.place(Math.floor(v / 2147483648), (Math.floor(v / 524288) % 4096) / 10 - 150, (Math.floor(v / 64) % 8192) / 10 - 90, ((v % 64) / 64) * TURN, far);
+      hear.place(Math.floor(v / 1073741824), (Math.floor(v / 262144) % 4096) / 10 - 150, (Math.floor(v / 32) % 8192) / 10 - 90, ((v % 32) / 32) * TURN, far);
     }
   }
   // 画面を見ていない間は、動きを送ってもらわない(通信の節約)

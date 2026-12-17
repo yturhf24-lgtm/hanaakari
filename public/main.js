@@ -156,7 +156,7 @@ function createGhost(person) {
     person.root.traverse((o) => { if (o.isSprite) o.visible = !on; });
   };
 }
-const crowd = createCrowd(scene, 512, floorY, light);
+const crowd = createCrowd(scene, 1024, floorY, light);
 let myId = -1, edition = null;
 const CROWDED = 40; // これより多いときは、出入りのお知らせを出さない
 const count = () => { $('status').textContent = `村にいる人: ${crowd.people.size + 1}人`; };
