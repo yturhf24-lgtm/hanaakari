@@ -9,10 +9,9 @@ const ws = require('./ws.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
-const MAX_PLAYERS = Math.min(500, Number(process.env.MAX_PLAYERS) || 300);
-const MAX_PER_HOME = Number(process.env.MAX_PER_HOME) || 40; // 同じ回線から入れる人数(学校やスマホ回線は、大勢が同じ住所になる)
-const TICK = 250;      // 近くの人の動きを送る間隔(ミリ秒)
-const FAR_EVERY = 10;  // 遠くの人の動きは、この回数に1回
+const MAX_PLAYERS = Math.min(500, Number(process.env.MAX_PLAYERS) || 500);
+const MAX_PER_HOME = Number(process.env.MAX_PER_HOME) || 600; // 同じ回線から入れる人数(学校やスマホ回線は、大勢が同じ住所になる)
+const FAR = 2500;      // 遠くの人の動きを送る間隔(ミリ秒)
 const NEAR = 24;       // 細かく送る、近くの人の数
 const CROWD = 40;      // これより多いときは、おしゃべりは近くの人にだけ届く
 const HEAR = 60;       // その届くきょり(メートル)
@@ -32,6 +31,7 @@ function broadcast(type, data, who = players) {
   const packet = ws.frame(JSON.stringify([type, data]));
   for (const p of who) p.line.write(packet);
 }
+let news = []; // 出入りの知らせ。大勢が一度に出入りしても重くならないよう、まとめて送る
 const card = (p) => [p.slot, p.name, p.color, p.x, p.z, p.r];
 const clean = (text, max) => String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
 const num = (v, min, max) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : 0);
@@ -47,12 +47,22 @@ function put(buf, at, p) {
 const far2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
 // 動いた人の分だけを送る。近くの人は細かく、遠くの人はたまに
+// 近くの人の動きを送る間隔(ミリ秒)。混んでいるときや、サーバーが追いつかないときは長くする
+let pace = 250, late = 0, due = 0;
+function choosePace() {
+  const base = players.size <= 150 ? 250 : players.size <= 300 ? 400 : 600;
+  const next = late > 250 ? Math.min(1500, base * 2) : late > 80 ? base * 1.5 : base;
+  if (next === pace) return;
+  pace = next;
+  broadcast('pace', pace);
+}
+setInterval(choosePace, 3000);
 let beat = 0;
 const room = Buffer.alloc(1 + 512 * 5);
 function deliver(p, list, kind) {
   let n = 1;
   for (const q of list) {
-    if (q === p || p.sent[q.slot] === q.version || slots[q.slot] !== q) continue;
+    if (q === p || q.fresh || p.sent[q.slot] === q.version || slots[q.slot] !== q) continue;
     p.sent[q.slot] = q.version;
     put(room, n, q);
     n += 5;
@@ -61,15 +71,24 @@ function deliver(p, list, kind) {
   room[0] = kind;
   p.line.write(ws.frame(room.subarray(0, n)));
 }
-setInterval(() => {
+(function tick() {
+  const now = Date.now(), farEvery = Math.round(FAR / pace);
+  if (due) late += (Math.max(0, now - due) - late) * 0.1;
+  due = now + pace;
+  setTimeout(tick, pace);
   beat++;
+  if (news.length) {
+    broadcast('news', news);
+    news = [];
+    for (const p of players) p.fresh = false;
+  }
   for (const p of players) {
     if (p.hidden || p.line.backlog > 16384) continue; // 画面を見ていない人、通信が遅い人には、あとでまとめて
     if ((beat + p.slot) % 5 === 0 || !p.near) p.near = [...players].filter((q) => q !== p).map((q) => [far2(p, q), q]).sort((a, b) => a[0] - b[0]).slice(0, NEAR).map((e) => e[1]);
     deliver(p, p.near, 1);
-    if ((beat + p.slot) % FAR_EVERY === 0) deliver(p, players, 2);
+    if ((beat + p.slot) % farEvery === 0) deliver(p, players, 2);
   }
-}, TICK);
+})();
 // 静かなときも合図を送り、返事のない人は村を出たことにする
 setInterval(() => {
   const now = Date.now();
@@ -85,7 +104,7 @@ function connect(req, socket, head, url) {
       if (!player) return;
       players.delete(player);
       slots[player.slot] = null;
-      broadcast('leave', player.slot);
+      news.push(['leave', player.slot]);
     },
   });
   if (!line) return;
@@ -100,14 +119,14 @@ function connect(req, socket, head, url) {
     name: clean(url.searchParams.get('name'), 10) || '名なし',
     color: Math.round(num(Number(url.searchParams.get('color')), 0, 1) * 100) / 100,
     x: 1, z: 201, r: Math.PI, version: ++version,
-    sent: new Uint32Array(512), near: null, hidden: false,
+    sent: new Uint32Array(512), near: null, hidden: false, fresh: true,
     lastChat: 0, lastEmote: 0, quota: 0, quotaAt: 0,
   };
-  broadcast('join', card(player));
+  news.push(['join', card(player)]);
   players.add(player);
   slots[player.slot] = player;
   for (const q of players) player.sent[q.slot] = q.version;
-  tell(player, 'welcome', { id: player.slot, edition, people: [...players].map(card) });
+  tell(player, 'welcome', { id: player.slot, edition, pace, people: [...players].map(card) });
 }
 
 const round = (v) => Math.round(v * 10) / 10;
@@ -197,7 +216,7 @@ http.createServer((req, res) => {
   res.on('error', () => {});
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch { return res.writeHead(400).end(); } // おかしな住所が来ても落ちない
-  if (url.pathname === '/stats') return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ people: players.size, sentMB: Math.round(ws.stats.sent / 1e5) / 10, hours: Math.round(process.uptime() / 360) / 10 }));
+  if (url.pathname === '/stats') return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ people: players.size, pace, late: Math.round(late), sentMB: Math.round(ws.stats.sent / 1e5) / 10, hours: Math.round(process.uptime() / 360) / 10 }));
   serve(req, res, url.pathname);
 }).on('upgrade', (req, socket, head) => {
   socket.on('error', () => {});
