@@ -9,7 +9,7 @@ export function createMirrors(scene, renderer, list, light) {
     const target = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType });
     return { target, material: new THREE.MeshBasicMaterial({ map: target.texture, color: 0xe4ebee, fog: false }), mirror: null, ready: false };
   });
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.12, light ? 60 : 140);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.12, light ? 50 : 90);
 
   // 角の丸い板か円。画像は左右を反対にして、ふちほど縮める(凸面鏡)
   const outline = (w, h, round) => {
@@ -55,7 +55,9 @@ export function createMirrors(scene, renderer, list, light) {
     const waiting = slots.filter((s) => s.mirror);
     if (!waiting.length) return;
     const close = waiting.find((s) => s.mirror === best[0] && s.mirror.at.distanceTo(eye.position) < s.mirror.range * 0.3);
-    const slot = waiting.find((s) => !s.ready) || (!light && close && frame % 4 ? close : frame % 2 ? waiting[turn++ % waiting.length] : null); // 目の前の鏡は毎コマ、ほかは2コマに1枚
+    // 鏡の中を描くのは数コマに1回だけ(景色をもう一度描くのと同じ重さなので)。目の前の鏡を優先する
+    if (frame % (light ? 5 : 3) !== 1) return;
+    const slot = waiting.find((s) => !s.ready) || (close && Math.floor(frame / 3) % 3 ? close : waiting[turn++ % waiting.length]);
     if (!slot) return;
     const m = slot.mirror;
     // 鏡の裏に映った目の位置から、鏡のわくを窓にしてのぞく。凸面鏡なので目は近めに置き、広く映す

@@ -81,9 +81,82 @@ function chime() {
   }
 }
 
+// 村の暮らしの音(人は出さずに、音だけ遠くから聞こえる)
+function passingCar(pan, far, truck) { // 県道を通る車。近づいて遠ざかる
+  const { gain, src, filter } = noiseSource('lowpass', truck ? 380 : 650, 0.8, place(pan)), t = audio.currentTime, len = 5 + Math.random() * 3;
+  gain.setValueAtTime(0, t);
+  gain.linearRampToValueAtTime(0.05 * far, t + len * 0.5);
+  gain.linearRampToValueAtTime(0, t + len);
+  filter.frequency.setValueAtTime(truck ? 300 : 520, t);
+  filter.frequency.linearRampToValueAtTime(truck ? 460 : 820, t + len * 0.5);
+  filter.frequency.linearRampToValueAtTime(truck ? 260 : 420, t + len);
+  src.stop(t + len + 0.1);
+}
+function grassCutter(pan, far) { // 遠くの草刈り機。ふかしたり、ゆるめたり
+  const out = place(pan), t = audio.currentTime, len = 7 + Math.random() * 6;
+  const osc = audio.createOscillator(), gain = audio.createGain(), lp = audio.createBiquadFilter();
+  osc.type = 'sawtooth';
+  lp.type = 'lowpass'; lp.frequency.value = 900;
+  osc.frequency.setValueAtTime(150, t);
+  for (let at = 0.4; at < len; at += 0.8 + Math.random() * 1.4) osc.frequency.linearRampToValueAtTime(Math.random() < 0.5 ? 205 : 150, t + at);
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(0.012 * far, t + 0.6);
+  gain.gain.setValueAtTime(0.012 * far, t + len - 0.8);
+  gain.gain.linearRampToValueAtTime(0, t + len);
+  osc.connect(lp).connect(gain).connect(out);
+  osc.start(t);
+  osc.stop(t + len + 0.05);
+}
+function schoolBell() { // 小学校のチャイム「キーンコーンカーンコーン」
+  const E = 659.26, C = 523.25, D = 587.33, G = 392;
+  [E, C, D, G, G, D, E, C].forEach((f, i) => {
+    const t = audio.currentTime + 0.3 + i * 0.95 + (i > 3 ? 0.5 : 0);
+    for (const [k, v, tail] of [[1, 0.03, 2.4], [2.76, 0.008, 0.8]]) {
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = f * k;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(v, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0002, t + tail);
+      osc.connect(gain).connect(hall);
+      osc.start(t);
+      osc.stop(t + tail + 0.05);
+    }
+  });
+}
+function dog(pan, far) { // 遠くの犬
+  const out = place(pan), n = 1 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) { tone(560, i * 0.38, 0.11, 0.03 * far, 380, out, 'sawtooth'); tone(1100, i * 0.38, 0.08, 0.008 * far, 760, out); }
+}
+let bellAt = 0;
+function windChime(pan, far) { // 軒の風鈴: チリン、と高く澄んだ音が長く残る
+  const out = place(pan), f = 2600 + Math.random() * 500, n = 1 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) {
+    const t = audio.currentTime + i * (0.18 + Math.random() * 0.25);
+    for (const [k, v, tail] of [[1, 0.014, 1.8], [2.71, 0.006, 0.9], [5.1, 0.003, 0.4]]) {
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = f * k;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(v * far, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + tail);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + tail + 0.05);
+    }
+  }
+}
+
 function tick() {
   if (muted || document.hidden) return;
   const r = Math.random(), pan = Math.random() * 1.6 - 0.8, far = 0.4 + Math.random() * 0.6;
+  // 昼間の暮らしの音
+  if (timeName !== '夜') {
+    const q = Math.random();
+    if (q < 0.035) passingCar(pan, far, Math.random() < 0.3);
+    else if (q < 0.045 && timeName !== '夕方') grassCutter(pan, far * 0.8);
+    else if (q < 0.06) dog(pan, far * 0.7);
+    else if (q < 0.12) windChime(pan, far);
+    if (timeName === '昼' && audio.currentTime - bellAt > 240 && Math.random() < 0.01) { bellAt = audio.currentTime; schoolBell(); }
+  }
   if (timeName === '朝') {
     if (r < 0.5) { const out = place(pan); for (let i = 0; i < 2 + r * 6; i++) tone(3300 + Math.random() * 900, i * 0.16, 0.08, 0.018 * far, 4300, out); } // すずめ
     else if (r > 0.9) { const out = place(pan); tone(1180, 0, 0.95, 0.03 * far, 1200, out); tone(2500, 1.0, 0.1, 0.035 * far, 3100, out); tone(3300, 1.12, 0.12, 0.035 * far, 2500, out); tone(2100, 1.26, 0.2, 0.03 * far, 1700, out); } // うぐいす

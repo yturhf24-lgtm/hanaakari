@@ -1,7 +1,7 @@
 // 稲・草・花・木・竹。風でゆれる。近くの木は葉の1枚1枚まで作る
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { height, groundTint, PADDIES, paddyAt, roadDistance, nearestRoad, riverZ, noise, canvasTexture, HILL, RAIL_Z, LOTS, SCHOOL_AREAS, FARMS, YARDS } from './terrain.js';
+import { height, groundTint, PADDIES, paddyAt, roadDistance, nearestRoad, riverZ, noise, canvasTexture, HILL, RAIL_Z, LOTS, SCHOOL_AREAS, FARMS, YARDS, ROAD_TUNNELS } from './terrain.js';
 import { TOILETS } from './toilet.js';
 import { createTrees } from './trees.js';
 import { leafMaps, loadLeaves } from './leaves.js';
@@ -237,6 +237,8 @@ export function createVegetation(scene, obstacles, light, renderer) {
     const width = THREE.MathUtils.lerp(84, 152, THREE.MathUtils.smoothstep(z, 64, 100));
     const out = Math.max(Math.abs(x) - width, -84 - z, z - 370);
     if (out < -3 || Math.abs(z - riverZ(x)) < 9 || (Math.abs(z - RAIL_Z) < 7 && Math.abs(x) < 159)) continue;
+    if (ROAD_TUNNELS.some((t) => Math.abs(z - t.z) < 13 && t.s * (x - t.x) < 3 && t.s * (x - t.x) > -16)) continue; // トンネルの入り口の前
+    if (nearestRoad(x, z).edge < 1.8) continue; // 山へ入る林道の上
     const key = `${Math.floor(x / GAP)},${Math.floor(z / GAP)}`;
     if (taken.has(key)) continue;
     taken.add(key);
@@ -279,6 +281,17 @@ export function createVegetation(scene, obstacles, light, renderer) {
     obstacles.push({ x, z, r: 0.6 });
   }
   forest.plant(-9.5, height(-9.5, 201) + 0.25, 201, 6, 0.85); // 駅前の松
+  // 展望台の丘は雑木林(芝生の丘に木がぽつぽつ、ではなく、里山らしく茂らせる)。てっぺんの広場と道はあける
+  for (let guard = 0, made = 0; made < (light ? 80 : 120) && guard < 6000; guard++) {
+    const a = rand() * Math.PI * 2, r = 13 + Math.sqrt(rand()) * 40, x = HILL.x + Math.cos(a) * r, z = HILL.z + Math.sin(a) * r;
+    if (!clearGround(x, z) || nearestRoad(x, z).edge < 2.5 || LOTS.some((l) => Math.hypot(x - l.x, z - l.z) < 8) || Math.abs(z - RAIL_Z) < 8) continue;
+    const key = `h${Math.floor(x / 5.5)},${Math.floor(z / 5.5)}`;
+    if (taken.has(key)) continue;
+    taken.add(key);
+    obstacles.push({ x, z, r: 0.45 });
+    forest.plant(x, height(x, z) - 0.25, z, [2, 7, 0, 2, 1, 7, 3, 4][Math.floor(rand() * 8)], between(0.85, 1.35));
+    made++;
+  }
   forest.finish();
 
   // 竹林

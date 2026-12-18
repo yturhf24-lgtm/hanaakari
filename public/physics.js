@@ -97,17 +97,33 @@ export function createPhysics({ obstacles, shapes, floorY }) {
     }
   }
   // 高さ: 段は登り、足場がなくなったら落ちる
-  const body = { vy: 0 };
+  // 戻り値: 着地した瞬間の落ちる速さ(m/秒)。着地していなければ 0
+  const body = { vy: 0, air: false, grounded: 0 };
   function stand(p, dt) {
     const floor = floorY(p.x, p.z), gap = p.y - floor;
+    let landed = 0;
     if (gap > 0.45 || body.vy !== 0) {
-      body.vy -= 9.8 * dt;
+      body.air = true;
+      body.vy = Math.max(-30, body.vy - 9.8 * dt); // 空気のぶん、落ちる速さには上限がある
       p.y += body.vy * dt;
-      if (p.y <= floor && body.vy <= 0) { p.y = floor; body.vy = 0; }
-    } else p.y += (floor - p.y) * Math.min(1, dt * 14);
+      if (p.y <= floor && body.vy <= 0) { landed = -body.vy; p.y = floor; body.vy = 0; body.air = false; }
+    } else {
+      // 下り坂や段を下りるときは、足が地面から離れずについていく
+      p.y += (floor - p.y) * Math.min(1, dt * (floor < p.y ? 20 : 14));
+      body.air = false;
+    }
+    body.grounded = body.air ? 0 : body.grounded + dt;
+    return landed;
   }
-  // 小さくとぶ。地面に足がついているときだけ
-  const jump = (p) => { if (body.vy === 0 && p.y - floorY(p.x, p.z) < 0.12) body.vy = 3.5; };
+  // 小さくとぶ。地面に足がついているとき(と、足が離れた直後の一瞬)だけ
+  const jump = (p) => { if (body.vy === 0 && p.y - floorY(p.x, p.z) < 0.12) { body.vy = 3.6; body.air = true; return true; } return false; };
+  // 足もとの坂: 進む向きにどれだけ上るか(高さ/距離)
+  const slope = (p, dx, dz) => {
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-4) return 0;
+    const a = floorY(p.x, p.z), b = floorY(p.x + (dx / l) * 0.6, p.z + (dz / l) * 0.6);
+    return (b - a) / 0.6;
+  };
   const blocked = (x, z, r) => around(x, z).find((o) => touch(o, x, z, r).depth > 0.02);
-  return { resolve, move, stand, jump, floorY, blocked, count };
+  return { resolve, move, stand, jump, floorY, blocked, count, body, slope, around, touch };
 }

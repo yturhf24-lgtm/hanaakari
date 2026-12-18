@@ -418,6 +418,9 @@ export function createHouses(kit, living, vegetable) {
     living.pot(3.75, 4.5, base, seed + 3, 0.75);
     living.mailbox(3.9, 5.1, base);
     if (seed % 4 === 1) living.tools(-4.6, 3.8, base);
+    // 夏の家: 日よけのよしずを立てかけ、軒に風鈴をつるす
+    if (seed % 3 !== 1) living.yoshizu(-4.1, lie(-4.1, 3.75), 3.75, seed % 2 ? 1.5 : 1.9, 2.1); // 縁側のはしの窓の前
+    if (seed % 2 === 1) living.furin(-1.6, beamY - 0.05, 3.9, seed);
     if (seed % 4 === 2) living.onions(-3.2, beamY - 0.06, 4.05);
     if (seed % 3 === 1) living.junk(-3.6, -5.1, base, seed);
     if (seed % 4 === 0) { // 煙突の煙

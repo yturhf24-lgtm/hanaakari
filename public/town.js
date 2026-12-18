@@ -364,7 +364,6 @@ export async function createTown(scene, kit) {
   props.post(-10.8, 100.6, 0, false);
   vending(6.2, 207, -HALF, 1);
   vending(6.2, 208.6, -HALF, 0);
-  props.post(5, 204.6, -HALF, true);
   props.busStop(4.6, 195, -HALF, '花灯り駅前');
   props.busStop(52, 18, 0.4, '花灯り村');
   props.busStop(-48, 118.6, Math.PI, '西花灯り');
@@ -410,7 +409,7 @@ export async function createTown(scene, kit) {
   await breathe(42);
   await createCountryside(kit, props);
   await breathe(45);
-  createStreets(kit, props, car, windowUnit);
+  createStreets(kit, props, car, windowUnit, living);
   createFields(kit, props, car);
   await breathe(47);
   createToilets(kit, spots, props);

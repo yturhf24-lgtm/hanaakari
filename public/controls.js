@@ -63,7 +63,7 @@ export function createControls({ canvas, camera, pick, onKey }) {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     document.activeElement?.blur();
-    if (locked()) { if (!view.free) onKey('KeyE'); return; }
+    if (locked()) return;
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, time: performance.now(), mode: null, type: e.pointerType });
     if (pointers.size === 2) pinch = 0;

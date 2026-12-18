@@ -314,7 +314,7 @@ export function createKit(scene, obstacles) {
   const one = new THREE.Vector3(1, 1, 1);
   let origin = new THREE.Matrix4();
   let cell = '0,0', nook = '0,0'; // nook は小物用の細かい区画
-  const PLOT = 35;
+  const PLOT = 45, CELL = 140; // 小物をまとめる区画 / 建物の部品をまとめる区画(広いほど描く回数が減る)
 
   let fine = false; // true の間に置いた部品は、近くだけで描く
   // 当たり判定用に、部品の外形(上から見た四角か円と、上下の高さ)を控える
@@ -332,6 +332,65 @@ export function createKit(scene, obstacles) {
     else Object.assign(o, { turn: Math.atan2(-e[2], e[0]), w, d });
     shapes.push(o);
   }
+  // ---- 看板の絵を大きな1枚(アトラス)にまとめる。看板ごとに描き分けずにすむので、ずっと軽くなる ----
+  const PAGE = 2048, PAD = 4, sheets = new Map(), atlasMats = new Map(), pages = [];
+  function newPage() {
+    const c = document.createElement('canvas');
+    c.width = c.height = PAGE;
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const page = { c, g: c.getContext('2d'), map, x: 0, y: 0, row: 0 };
+    pages.push(page);
+    return page;
+  }
+  // 絵を置く場所を決めて描く。小さい看板は、近くで見ても十分な細かさまで縮める
+  function sheetOf(mat, geo) {
+    if (sheets.has(mat)) return sheets.get(mat);
+    const { canvas, size } = mat.userData.sheet;
+    const k = Math.min(1, Math.max(64, size * 400) / Math.max(canvas.width, canvas.height));
+    const w = Math.max(8, Math.round(canvas.width * k)), h = Math.max(8, Math.round(canvas.height * k));
+    let page = pages.at(-1) || newPage();
+    if (page.x + w + PAD * 2 > PAGE) { page.x = 0; page.y += page.row; page.row = 0; }
+    if (page.y + h + PAD * 2 > PAGE) { page = newPage(); }
+    const x = page.x + PAD, y = page.y + PAD, g = page.g;
+    // ふちを外へのばしておく(遠くで縮めたとき、となりの絵の色がにじまない)
+    g.drawImage(canvas, 0, 0, canvas.width, 1, x, y - PAD, w, PAD);
+    g.drawImage(canvas, 0, canvas.height - 1, canvas.width, 1, x, y + h, w, PAD);
+    g.drawImage(canvas, 0, 0, 1, canvas.height, x - PAD, y, PAD, h);
+    g.drawImage(canvas, canvas.width - 1, 0, 1, canvas.height, x + w, y, PAD, h);
+    g.drawImage(canvas, 0, 0, canvas.width, canvas.height, x, y, w, h);
+    page.x += w + PAD * 2;
+    page.row = Math.max(page.row, h + PAD * 2);
+    const s = { page, u0: x / PAGE, v0: 1 - (y + h) / PAGE, du: w / PAGE, dv: h / PAGE };
+    sheets.set(mat, s);
+    return s;
+  }
+  // 光り方(昼と夜)は看板ごとに角へ持たせ、素材は1枚の絵につき1つにする
+  const nightGlow = { value: 0 };
+  function atlasMaterial(mat, page) {
+    const { cut } = mat.userData.sheet, key = `${pages.indexOf(page)}|${cut}|${mat.side}`;
+    if (!atlasMats.has(key)) {
+      const m = new THREE.MeshStandardMaterial({ map: page.map, emissive: 0xffffff, emissiveMap: page.map, emissiveIntensity: 1, roughness: 0.5, alphaTest: mat.alphaTest, side: mat.side });
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.nightGlow = nightGlow;
+        shader.vertexShader = 'attribute vec2 glow2;\nvarying float vGlow;\nuniform float nightGlow;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = mix(glow2.x, glow2.y, nightGlow);');
+        shader.fragmentShader = 'varying float vGlow;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;');
+      };
+      m.customProgramCacheKey = () => 'atlas';
+      atlasMats.set(key, m);
+    }
+    return atlasMats.get(key);
+  }
+  const setGlow = (amount) => { nightGlow.value = amount; };
+  const atlasable = (mat, geo) => {
+    const sheet = mat.userData.sheet, uv = geo.attributes.uv;
+    // あとから色や透け方を変えた看板は、そのまま別に描く
+    if (!sheet || !uv || mat.userData.breeze || mat.transparent || mat.color.getHex() !== 0xffffff || mat.emissive.getHex() !== 0xffffff || mat.envMapIntensity !== 1 || mat.metalness !== 0 ||mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile ||mat.map?.repeat.x !== 1 || mat.map?.repeat.y !== 1) return false;
+    for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); if (u < -0.001 || u > 1.001 || v < -0.001 || v > 1.001) return false; }
+    return true;
+  };
+
   function put(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     quat.setFromEuler(euler.set(rx, ry, rz));
     const local = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), quat, one);
@@ -341,6 +400,15 @@ export function createKit(scene, obstacles) {
     if (geo.index) { // 同じ角は共有して持つ(メモリの節約)。元の形は使い回されるので、写しを動かす
       g = new THREE.BufferGeometry().setIndex(geo.index);
       for (const name in geo.attributes) g.setAttribute(name, geo.attributes[name].clone());
+    }
+    if (atlasable(mat, g)) {
+      if (!geo.index) { g = geo.clone(); }
+      const s = sheetOf(mat, g), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, s.u0 + uv.getX(i) * s.du, s.v0 + uv.getY(i) * s.dv);
+      const { glow, night } = mat.userData.sheet, gl2 = new Float32Array(uv.count * 2);
+      for (let i = 0; i < uv.count; i++) { gl2[i * 2] = glow; gl2[i * 2 + 1] = night; }
+      g.setAttribute('glow2', new THREE.BufferAttribute(gl2, 2));
+      mat = atlasMaterial(mat, s.page);
     }
     if (!g.index) g.setIndex(new THREE.BufferAttribute(Uint16Array.from({ length: g.attributes.position.count }, (_, i) => i), 1));
     g.applyMatrix4(matrix);
@@ -370,7 +438,7 @@ export function createKit(scene, obstacles) {
       for (let i = 0; i < p.count; i++) lift[i] = p.getY(i) - foot;
       g.setAttribute('lift', new THREE.BufferAttribute(lift, 1));
     }
-    const plot = small ? nook : cell, key = `${mat.uuid}/${plot}/${small}`;
+    const plot = small && small !== 'mid' ? nook : cell, key = `${mat.uuid}/${plot}/${small}`;
     if (!parts.has(key)) parts.set(key, { mat, small, cell: plot, list: [] });
     parts.get(key).list.push(g);
   }
@@ -388,12 +456,12 @@ export function createKit(scene, obstacles) {
   // これから置く部品の基準点と向き
   function at(x, z, turn = 0, y = height(x, z)) {
     origin = new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z);
-    cell = `${Math.floor(x / 70)},${Math.floor(z / 70)}`;
+    cell = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     nook = `${Math.floor(x / PLOT)},${Math.floor(z / PLOT)}`;
   }
   // 基準点はそのままで、どの区画の物としてまとめるかだけを変える(長い物を作るとき)
   function region(x, z) {
-    cell = `${Math.floor(x / 70)},${Math.floor(z / 70)}`;
+    cell = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     nook = `${Math.floor(x / PLOT)},${Math.floor(z / PLOT)}`;
   }
   // 地面の傾きに合わせる(車など)。length は前後(x)、width は左右(z)
@@ -405,7 +473,7 @@ export function createKit(scene, obstacles) {
     const Y = new THREE.Vector3(s, (right - left) / width, c).cross(X).normalize();
     const Z = new THREE.Vector3().crossVectors(X, Y);
     origin = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(x, (front + back + right + left) / 4, z);
-    cell = `${Math.floor(x / 70)},${Math.floor(z / 70)}`;
+    cell = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     nook = `${Math.floor(x / PLOT)},${Math.floor(z / PLOT)}`;
   }
   // 基準点から見た位置をワールド座標に
@@ -605,7 +673,9 @@ export function createKit(scene, obstacles) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     box(w + 0.02, h + 0.02, 0.02, M.metal, x - Math.sin(ry) * 0.013, y, z - Math.cos(ry) * 0.013, 0, ry, 0);
-    plane(w, h, new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12, roughness: 0.6 }), x, y, z, 0, ry, 0);
+    const m = new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12, roughness: 0.6 });
+    m.userData.sheet = { canvas: c, size: Math.max(w, h), glow: 0.12, night: 0.12, cut: false };
+    plane(w, h, m, x, y, z, 0, ry, 0);
   }
 
   const details = [];
@@ -659,5 +729,5 @@ export function createKit(scene, obstacles) {
     for (const d of details) d.mesh.visible = away(d) < range * d.part;
     for (const s of swaps) { const close = away(s) < range * 0.3; s.pair[0].visible = close; s.pair[1].visible = !close; }
   }
-  return { beam, region, wind, hang, M, repeat, place, lay, drape, put, box, round, cyl, ball, plane, gable, hip, outdoorUnit, mirror, shapes, mirrors, board, at, onSlope, world, solid, finish, update, obstacles };
+  return { setGlow, beam, region, wind, hang, M, repeat, place, lay, drape, put, box, round, cyl, ball, plane, gable, hip, outdoorUnit, mirror, shapes, mirrors, board, at, onSlope, world, solid, finish, update, obstacles };
 }

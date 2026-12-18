@@ -9,6 +9,8 @@ export function createDetails(kit, props, living, spots) {
   const { M, put, repeat, box, round, cyl, ball, plane, at, onSlope, world, lay, solid, obstacles } = kit;
   const HALF = Math.PI / 2;
   const tone = (hex) => { const m = new THREE.MeshStandardMaterial({ color: hex }); m.userData.tone = m.color; return m; };
+  const bagWhite = new THREE.MeshStandardMaterial({ color: 0xeeeee6, roughness: 0.32, transparent: true, opacity: 0.9 }); // ビニールのつや
+  const bagYellow = new THREE.MeshStandardMaterial({ color: 0xf1e6a2, roughness: 0.32, transparent: true, opacity: 0.88 });
   const hinoki = tone(0x8a6a48), galv = tone(0x9a9d9c), crate = tone(0xb5342a), cream = tone(0xe4dcc4), bottle = tone(0x4a2c14), eggplant = tone(0x3d2352), potato = tone(0xa98552);
   const { text, sign } = props;
   const bar = (a, b, r, mat, seg = 7) => {
@@ -157,13 +159,19 @@ export function createDetails(kit, props, living, spots) {
       for (const a of [-0.85, 0.85]) { box(0.007, 0.9, 0.007, galv, a, Y + 0.49, -0.42 + i * 0.105); box(0.007, 0.007, 0.84, galv, a, Y + 0.04 + i * 0.113, 0); }
     }
     for (let i = 0; i < 12; i++) box(0.007, 0.007, 0.86, galv, -0.78 + i * 0.142, Y + 0.95, 0);
-    for (let i = 0; i < 3 + (n % 3); i++) { // ふくろ
-      const bx = -0.55 + i * 0.3, by = Y + 0.2, bz = (i % 2) * 0.28 - 0.14, mat = i % 2 ? cream : M.paintWhite;
-      const geo = new THREE.SphereGeometry(0.2, 14, 10), q = geo.attributes.position;
-      for (let k = 0; k < q.count; k++) { const r = 0.86 + 0.16 * Math.sin(q.getX(k) * 40 + q.getY(k) * 31 + q.getZ(k) * 47 + i); q.setXYZ(k, q.getX(k) * r, q.getY(k) * r * 1.02, q.getZ(k) * r); }
+    for (let i = 0; i < 3 + (n % 3); i++) { // 村指定の半透明のごみ袋: 中身でごつごつし、下はつぶれ、口はしばって耳が2つ
+      const bx = -0.55 + i * 0.3 + Math.sin(i * 7 + n) * 0.04, bz = (i % 2) * 0.28 - 0.14, tall = 0.7 + ((i * 5 + n) % 4) * 0.08, mat = i % 2 ? bagYellow : bagWhite;
+      const geo = new THREE.SphereGeometry(0.2, 16, 12), q = geo.attributes.position;
+      for (let k = 0; k < q.count; k++) {
+        const x = q.getX(k), y = q.getY(k), z = q.getZ(k);
+        const lump = 1 + 0.09 * Math.sin(x * 23 + y * 17 + i) * Math.sin(z * 19 - y * 13 + n) + 0.04 * Math.sin(x * 61 + z * 53 + y * 47); // 中の箱やびんの角、しわ
+        const sit = y < -0.08 ? 1.12 : 1; // 地面にのってつぶれる
+        q.setXYZ(k, x * lump * sit, Math.max(y * tall, -0.13) * lump, z * lump * sit);
+      }
       geo.computeVertexNormals();
-      put(geo, mat, bx, by, bz);
-      put(new THREE.ConeGeometry(0.05, 0.12, 7), mat, bx, by + 0.22, bz, Math.PI);
+      const by = Y + 0.13;
+      put(geo, mat, bx, by, bz, 0, i * 1.3, 0);
+      for (const s of [-1, 1]) put(new THREE.SphereGeometry(0.035, 7, 5).scale(1.6, 0.7, 0.8), mat, bx + s * 0.04, by + 0.2 * tall + 0.03, bz, 0, i * 1.3, s * 0.5);
     }
     box(0.5, 0.34, 0.02, M.paintWhite, 0.45, Y + 0.62, 0.45);
     plane(0.48, 0.32, sign('gomi', 0.48, 0.32, (c, w, h) => {

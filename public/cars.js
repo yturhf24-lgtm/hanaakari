@@ -227,8 +227,19 @@ export function createCars({ M, put, box, round, cyl, mirror, repeat, place }) {
     g.restore();
   }) })));
   let count = 0;
+  // 車の塗装: 色の上に透明なクリア層があり、空や木がつやつやと映る(壁のペンキとは別の材質)
+  const coats = new Map();
+  const carPaint = (base) => {
+    if (!coats.has(base)) {
+      const silver = base === M.paintSilver;
+      const m = new THREE.MeshPhysicalMaterial({ color: base.color.clone(), roughness: silver ? 0.32 : 0.42, metalness: silver ? 0.55 : 0.05, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 });
+      coats.set(base, m);
+    }
+    return coats.get(base);
+  };
   function body(paint, type) {
     count++;
+    paint = carPaint(paint);
     const s = SHAPES[type], rows = s.rows.map((r) => section(r, s.half, s.belt));
     const cap = (r) => r.map((p) => [p[0], 0.62, p[2] * 0.15]); // 前と後ろを閉じる
     const all = [cap(rows[0]), ...rows, cap(rows.at(-1))];

@@ -11,6 +11,39 @@ export function createLiving(scene, kit) {
   const cloth = [0xf4f2ea, 0x6f93bd, 0xd98a7a, 0x54606e, 0xe9d38a, 0x8fae8a].map(flat);
   for (const m of cloth) m.userData.soft = true; // 布は押しのけて通れる
   const clay = flat(0xa9603c), paper = flat(0xf6f1e2);
+  // 自転車のかごの金網: すき間の向こうが見える
+  const wire = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.strokeStyle = '#fff'; g.lineWidth = 5;
+    g.strokeRect(2.5, 2.5, 59, 59);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(7, 5);
+    return new THREE.MeshStandardMaterial({ color: 0xb8bcbf, metalness: 0.7, roughness: 0.35, alphaMap: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+  })();
+  // よしずの葦: 色むらのある細い茎が縦に並び、すき間と編み縄がある
+  const reed = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#3a2f1e'; g.fillRect(0, 0, 256, 256); // 茎のすき間の影
+    for (let x = 0; x < 256; x += 4 + Math.random() * 1.5) {
+      g.fillStyle = `hsl(${36 + Math.random() * 10},${30 + Math.random() * 20}%,${46 + Math.random() * 22}%)`;
+      g.fillRect(x, 0, 3.4, 256);
+    }
+    g.fillStyle = '#5a4a30';
+    for (const y of [20, 100, 180, 245]) g.fillRect(0, y, 256, 3); // 編み縄
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1);
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide });
+  })();
+  const bell = new THREE.MeshStandardMaterial({ color: 0xcfe6f0, roughness: 0.05, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const stripBlue = flat(0x5b8fd0), stripRed = flat(0xd8605a);
+  const basket = () => { const b = new THREE.BoxGeometry(0.3, 0.2, 0.34); b.setIndex(Array.from(b.index.array).filter((_, i) => i < 12 || i >= 18)); b.clearGroups(); return b; };
 
   // 基準の高さから見た地面の高さ(坂でも浮かない・埋まらない)
   const ground = (x, z, base) => {
@@ -148,8 +181,11 @@ export function createLiving(scene, kit) {
     for (const g of [-1, 1]) put(new THREE.CylinderGeometry(0.022, 0.022, 0.11, 10).rotateX(HALF), M.black, hx + s * g * 0.21, y + 0.66, hz + c * g * 0.21, 0, turn, 0);
     const [sx, sz] = spot(-0.23), [bx, bz] = spot(0.58);
     round(0.26, 0.06, 0.12, 0.025, M.black, sx, y + 0.55, sz, 0, turn, 0);
-    box(0.3, 0.2, 0.34, M.metal, bx, y + 0.45, bz, 0, turn, 0); // かご
-    box(0.26, 0.03, 0.3, M.black, bx, y + 0.54, bz, 0, turn, 0);
+    put(basket(), wire, bx, y + 0.45, bz, 0, turn, 0); // 針金のかご(上はあいている)
+    for (const g of [-1, 1]) { // ふちの太い針金
+      put(new THREE.BoxGeometry(0.014, 0.014, 0.34).translate(g * 0.15, 0.1, 0), M.paintSilver, bx, y + 0.45, bz, 0, turn, 0);
+      put(new THREE.BoxGeometry(0.3, 0.014, 0.014).translate(0, 0.1, g * 0.17), M.paintSilver, bx, y + 0.45, bz, 0, turn, 0);
+    }
   }
 
   function pot(x, z, base, seed, size = 1) {
@@ -270,5 +306,18 @@ export function createLiving(scene, kit) {
     }
   }
 
-  return { junk, bush, laundry, bicycle, pot, sandals, mailbox, teaTime, tools, onions, smoke, update };
+  // よしず: 葦を細い縄で編んだ日よけ。壁に立てかけ、すき間から光がもれる
+  function yoshizu(x, y, z, width, tall) {
+    const lean = 0.2;
+    put(new THREE.PlaneGeometry(width, tall).translate(0, tall / 2, 0).rotateX(-lean), reed, x, y - 0.02, z);
+    for (const dx of [-width / 2 + 0.05, width / 2 - 0.05]) put(new THREE.CylinderGeometry(0.018, 0.018, tall * 1.04, 6).translate(0, tall / 2, 0).rotateX(-lean), M.bamboo || M.wood, x + dx, y - 0.02, z + 0.01);
+  }
+  // 風鈴: ガラスの鈴と、風を受ける短冊
+  function furin(x, y, z, seed) {
+    put(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 4), M.black, x, y - 0.08, z);
+    put(new THREE.SphereGeometry(0.055, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), bell, x, y - 0.2, z);
+    put(new THREE.CylinderGeometry(0.002, 0.002, 0.16, 4), M.black, x, y - 0.3, z);
+    put(new THREE.PlaneGeometry(0.06, 0.17), seed % 4 === 1 ? stripRed : stripBlue, x, y - 0.46, z);
+  }
+  return { junk, bush, laundry, bicycle, pot, sandals, mailbox, teaTime, tools, onions, smoke, yoshizu, furin, update };
 }

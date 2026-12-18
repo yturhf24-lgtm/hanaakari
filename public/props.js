@@ -22,6 +22,7 @@ export function createProps(scene, kit) {
       map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = 8;
       const m = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: glow, roughness: 0.45, alphaTest: cut ? 0.5 : 0 });
+      m.userData.sheet = { canvas: c, size: Math.max(w, h), glow, night, cut };
       glowing.push({ m, glow, night });
       cache.set(key, m);
     }
@@ -188,6 +189,7 @@ export function createProps(scene, kit) {
       if (item.pool) item.pool.visible = amount > 0;
       else item.m.emissiveIntensity = item.glow + (item.night - item.glow) * amount;
     }
+    kit.setGlow(amount);
     pools.opacity = amount * 0.55;
     halo.opacity = amount * 0.7;
     halo.visible = amount > 0; // 昼は描かない

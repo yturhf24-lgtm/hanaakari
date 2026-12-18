@@ -521,6 +521,13 @@ export function createShops(kit, props, living, spots, rooms, windowUnit) {
     box(0.5, 0.6, 1, M.concrete, 4.05, Math.max(kit.lay(3.96, 0.6), kit.lay(3.96, 1.4)) - 0.28, 1);
     living.pot(3.5, 3.8, base, n);
     if (n % 3 === 0) living.bicycle(-3.6, 4.2, base, 0.2);
+    // 店先ののぼり旗(風でゆれる)。開いている店は「営業中」
+    if (open || n % 2 === 0) {
+      at(x, z, turn);
+      const flags = [['営業中', '#c8281e'], ['大売出し', '#1f5fae'], ['新米入荷', '#2c7a36'], ['冷やし中華', '#d06a12'], ['アイス', '#1f86b8'], ['朝どれ野菜', '#4a8a2a']];
+      const [label, color] = open ? flags[n % 2 ? 0 : 1 + (n % 5)] : flags[1 + (n % 5)];
+      props.banner(3.35, kit.lay(3.35, 4.7), 4.7, label, color);
+    }
     at(x, z, turn);
     const p = world(0, open ? 0.9 : 4.4);
     spots.push({ x: p.x, z: p.z, r: 1.6, label: open ? `${name}の人に声をかける` : `${name}をのぞく`, action: { say: def.say } });

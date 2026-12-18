@@ -114,14 +114,14 @@ export function createRice(scene, light, wind) {
   for (let i = 0; i < rows / 2; i++) parts.push(card(PATCH, H, 2, i * 0.53).rotateY(Math.PI / 2).translate(((i + 0.5) / (rows / 2) - 0.5) * PATCH, 0, 0));
   const patch = mergeGeometries(parts);
   patch.attributes.normal.array.forEach((_, i, a) => { a[i] = i % 3 === 1 ? 1 : 0; });
-  const young = leafy(side(26, 88), wind, { bend: 0.3, key: 'rice' }), ripe = leafy(side(150, 78), wind, { bend: 0.34, key: 'rice' });
-  const TONE = { green: [0.72, 0.98, 0.6], heading: [0.92, 1.0, 0.56], gold: [1.36, 1.02, 0.48] };
+  const young = leafy(side(26, 88), wind, { bend: 0.3, key: 'rice' });
+  const TONE = { green: [0.64, 0.86, 0.52], heading: [0.74, 0.94, 0.52], gold: [0.7, 0.92, 0.55] }; // 夏: どの田んぼも青々として、早い田んぼだけ穂が出はじめる
 
   const floors = [], m = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Color();
   for (const p of PADDIES) {
     if (p.kind === 'fallow') continue;
-    const W = p.w + 0.7, D = p.d + 0.7, tone = TONE[p.kind], nx = Math.max(1, Math.round(W / PATCH)), nz = Math.max(1, Math.round(D / PATCH)), ax = W / nx, az = D / nz; // 畦ぎわまで植える
-    const mesh = new THREE.InstancedMesh(patch, p.kind === 'green' ? young : ripe, nx * nz);
+    const W = p.w - 0.55, D = p.d - 0.55, tone = TONE[p.kind], nx = Math.max(1, Math.round(W / PATCH)), nz = Math.max(1, Math.round(D / PATCH)), ax = W / nx, az = D / nz; // 畦のきわは少しあけて植える(水面が細く見える)
+    const mesh = new THREE.InstancedMesh(patch, young, nx * nz); // 夏: どの田んぼも青い稲(黄金色になるのは秋)
     let n = 0;
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
       const x = p.x - W / 2 + (i + 0.5) * ax, z = p.z - D / 2 + (j + 0.5) * az, tall = 0.88 + noise(x / 4, z / 4) * 0.24;
@@ -135,7 +135,7 @@ export function createRice(scene, light, wind) {
     mesh.userData.range = light ? 34 : 62;
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);
-    const f = new THREE.PlaneGeometry(p.w - 0.25, p.d - 0.25, 5, 5).rotateX(-Math.PI / 2).translate(p.x, p.h + 0.2, p.z), fp = f.attributes.position, fc = new Float32Array(fp.count * 3);
+    const f = new THREE.PlaneGeometry(p.w - 1.1, p.d - 1.1, 5, 5).rotateX(-Math.PI / 2).translate(p.x, p.h + 0.2, p.z), fp = f.attributes.position, fc = new Float32Array(fp.count * 3);
     for (let i = 0; i < fp.count; i++) {
       const x = fp.getX(i), z = fp.getZ(i), k = (0.86 + noise(x / 6 + 40, z / 6) * 0.26) * 1.05;
       fc.set([tone[0] * k, tone[1] * k, tone[2] * k], i * 3);

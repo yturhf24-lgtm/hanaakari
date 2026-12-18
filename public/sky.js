@@ -29,7 +29,7 @@ export const TIMES = [
   { name: '朝', icon: '🌅', top: 0x6fa8dc, horizon: 0xf6dcc0, sun: [0.8, 0.28, 0.35], sunColor: 0xffd9a8, light: 2.2, hemi: 1.1, cloud: 0xfff0e4, night: 0 },
   { name: '昼', icon: '☀️', top: 0x2f7fd6, horizon: 0xbfdcf0, sun: [0.45, 0.85, 0.3], sunColor: 0xfff4e0, light: 3, hemi: 1.3, cloud: 0xffffff, night: 0 },
   { name: '夕方', icon: '🌇', top: 0x4c5f9e, horizon: 0xf5a25d, sun: [-0.85, 0.18, -0.35], sunColor: 0xffb070, light: 2.8, hemi: 1.5, cloud: 0xffc08a, night: 0 },
-  { name: '夜', icon: '🌙', top: 0x07102b, horizon: 0x24365e, sun: [-0.35, 0.6, -0.6], sunColor: 0x9fb8ff, light: 1.3, hemi: 1.5, cloud: 0x2c3a5c, night: 1 },
+  { name: '夜', icon: '🌙', top: 0x07102b, horizon: 0x24365e, sun: [-0.35, 0.6, -0.6], sunColor: 0x9fb8ff, light: 0.4, hemi: 0.42, cloud: 0x2c3a5c, night: 1 },
 ];
 
 const vertex = `
@@ -117,14 +117,16 @@ export function createSky(scene, renderer, shadowSize) {
 
   // 遠くに重なる山並み。谷ひだと林のむらを描き、奥ほど青くかすませる。すそには谷のもやがたまる
   const haze = { night: { value: 0 }, lit: { value: 1 } };
-  const ridges = [[430, 92, 0.42, 5.1], [520, 138, 0.56, 1.7], [620, 190, 0.68, 8.3], [690, 236, 0.79, 3.9]].map(([radius, tall, fade, n]) => {
-    const positions = [], index = [], rise = [], SEG = 700;
+  const ridges = [[430, 92, 0.2, 5.1], [520, 138, 0.36, 1.7], [620, 190, 0.52, 8.3], [690, 236, 0.66, 3.9]].map(([radius, tall, fade, n]) => {
+    const positions = [], index = [], rise = [], SEG = 1800;
     const hash = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
     const wave = (a, k) => { const x = (a / (Math.PI * 2)) * k, i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i % k, k + n) * (1 - u) + hash((i + 1) % k, k + n) * u; };
     for (let i = 0; i <= SEG; i++) {
       const a = (i / SEG) * Math.PI * 2;
       const shape = wave(a, 9) * 0.5 + (1 - (wave(a, 23) * 2 - 1) ** 2) * 0.24 + wave(a, 61) * 0.13 + wave(a, 170) * 0.05 + wave(a, 640) * 0.018;
-      positions.push(Math.cos(a) * radius, -30, Math.sin(a) * radius + 140, Math.cos(a) * radius, tall * (0.3 + shape), Math.sin(a) * radius + 140);
+      // 尾根のふちは木のこずえででこぼこ(近い山ほど大きく見える)
+      const crowns = (1 - (wave(a, 420) * 2 - 1) ** 2) * 0.6 + (1 - (wave(a, 1100) * 2 - 1) ** 2) * 0.4;
+      positions.push(Math.cos(a) * radius, -30, Math.sin(a) * radius + 140, Math.cos(a) * radius, tall * (0.3 + shape) + crowns * 9 * (1 - fade), Math.sin(a) * radius + 140);
       rise.push(i / SEG, 0, i / SEG, 1);
       if (i < SEG) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     }
@@ -146,8 +148,11 @@ export function createSky(scene, renderer, shadowSize) {
           float fold = n2(vec2((along + warp + y * 0.7) * 0.03, y * 0.006)) * 0.6 + n2(vec2((along - warp * 0.6 - y * 0.5) * 0.085, y * 0.02)) * 0.4;
           float woods = n2(vec2(along * 0.22, y * 0.34)) * 0.6 + n2(vec2(along * 0.7, y * 0.9)) * 0.4;
           float lit = (smoothstep(0.3, 0.7, fold) - 0.5) * 0.75 + (woods - 0.5) * 0.5;
-          vec3 c = tone * (1.0 + lit * (1.0 - fade) * mix(1.0, 0.3, night));
-          float mist = fade + (1.0 - fade) * 0.75 * smoothstep(0.75, 0.05, vUv.y);
+          // 杉の植林(暗い緑)と雑木林(明るい黄緑)がまだらに混ざる
+          float grove = smoothstep(0.42, 0.62, n2(vec2(along * 0.018, y * 0.025)) * 0.75 + n2(vec2(along * 0.09, y * 0.12)) * 0.25);
+          vec3 base = mix(tone * vec3(1.18, 1.22, 0.92), tone * vec3(0.72, 0.8, 0.86), grove);
+          vec3 c = base * (1.0 + lit * (1.0 - fade) * 1.25 * mix(1.0, 0.3, night));
+          float mist = fade + (1.0 - fade) * 0.55 * smoothstep(0.6, 0.0, vUv.y);
           gl_FragColor = vec4(mix(c, air, mist), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -252,7 +257,8 @@ export function createSky(scene, renderer, shadowSize) {
     for (const r of ridges) {
       r.tone.set(t.night ? 0x0a1420 : 0x24402f);
       r.air.set(t.night ? 0x1a2a4a : t.name === '昼' ? 0x7fa3c4 : t.horizon);
-      if (!t.night && t.name !== '昼') r.air.lerp(new THREE.Color(t.top), 0.35);
+      if (!t.night && t.name !== '昼') r.air.lerp(new THREE.Color(t.top), t.name === '夕方' ? 0.62 : 0.35);
+      if (t.name === '夕方') { r.air.multiplyScalar(0.62 + r.fade * 0.3); r.tone.multiplyScalar(0.55); } // 夕方の山は、空より暗い影絵になる
     }
     // 水面に映る空を作り直す
     // 昼は実写の空と、その光を使う
@@ -268,8 +274,8 @@ export function createSky(scene, renderer, shadowSize) {
       scene.environmentIntensity = 0.65;
       hemi.color.set(0xbcd4ff); // 日陰は空の青、日なたはあたたかく
       hemi.intensity = 0.95;
-      sun.intensity = 3;
-      sun.color.set(0xffe2b4);
+      sun.intensity = 3.5; // 夏の強い日差し
+      sun.color.set(0xffe6bf);
       scene.fog.color.set(0x86a6c0); // 遠くは青くかすむ
       dir.copy(photoSun);
     }

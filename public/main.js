@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createTerrain, createRoads, createWater, height, riverZ, BOUNDS, ROADS, ROAD_WIDTH, PADDIES, RAIL_Z, SCHOOL_AREAS } from './terrain.js';
+import { createTerrain, createRoads, createWater, height, riverZ, BOUNDS, ROADS, ROAD_WIDTH, PADDIES, RAIL_Z, SCHOOL_AREAS, paddyAt } from './terrain.js';
+import { createToys } from './toys.js';
 import { createKit } from './kit.js';
 import { createTown } from './town.js';
 import { createModels } from './models.js';
@@ -35,8 +36,9 @@ const SOFT_TOP = [MAX_RATIO, 1, 0.85], SOFT_START = [START_RATIO, light ? 0.85 :
 let ratio = SOFT_START[soft];
 renderer.setPixelRatio(ratio);
 renderer.debug.checkShaderErrors = false; // 描き方の点検は画面を止めるので省く
-renderer.toneMapping = THREE.AgXToneMapping; // 写真のような、白飛びしにくい色
-renderer.toneMappingExposure = 1.2;
+// 映画用カメラに近い色(コントラストと色の深さが自然に出る)。前は画面全体に色の加工をかけていたが、重いのでやめた
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false; // 影は1コマおきに描き直す
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -44,8 +46,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, 1, 0.2, 1500);
 // 高画質(PCは最初からオン)
 const effects = createEffects(renderer, scene, camera);
-let quality = !light; // PCは最初から最高画質。重いときは自動で切る // 重いので、✨ボタンで選んだときだけ
-try { quality = JSON.parse(localStorage.getItem('quality2') ?? quality); } catch {}
+let quality = false; // 映像効果はとても重いので、✨ボタンで選んだときだけ使う
+try { quality = JSON.parse(localStorage.getItem('quality3') ?? quality); } catch {}
 
 function resize() {
   effects.setSoft(soft);
@@ -66,6 +68,7 @@ await breathe(3);
 const water = createWater();
 const roads = createRoads();
 scene.add(terrain, roads, water.group);
+for (const g of [terrain, roads]) g.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; }); // 動かない物は、位置を毎回計算し直さない
 const sky = createSky(scene, renderer, light ? 1024 : 3072);
 await breathe(5);
 const vegetation = createVegetation(scene, obstacles, light, renderer);
@@ -195,54 +198,7 @@ const net = createNet({
 });
 $('update').onclick = () => location.reload();
 
-// ---- 調べる・話す ----
-let talkTimer = 0;
-function talk(text) {
-  $('talk').textContent = text;
-  $('talk').hidden = false;
-  clearTimeout(talkTimer);
-  talkTimer = setTimeout(() => ($('talk').hidden = true), 4500);
-}
-const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
-const spots = [
-  ...life.spots,
-  ...town.spots,
-  { x: 0, z: -75.5, r: 3, label: 'お参りして、おみくじを引く', action: { say: () => pickOne(['大吉！いい風が吹く一年に', '中吉。散歩をすると良いことがある', '小吉。ゆっくり歩くのが吉', '吉。友だちと話すと運が開く', '末吉。すいかの食べすぎに注意']) } },
-  { x: 9, z: 27, r: 2.6, label: '井戸をのぞく', action: { say: 'ひんやりしてる〜' } },
-  { x: -8.7, z: 9.6, r: 2.4, label: 'お地蔵さまに手を合わせる', action: { say: 'いいことがありますように' } },
-  { x: 52, z: 18, r: 2.6, label: '時刻表を見る', action: { say: '次のバスは…あしたの朝だ' } },
-  { x: 0, z: riverZ(0), r: 2.6, label: '橋から川をながめる', action: { say: () => pickOne(['魚がはねた！', '水がすきとおっている', '川の音が気持ちいい']) } },
-].filter((s) => !/買う|いれる/.test(s.label)); // 飲み物や食べ物を手に入れる操作はなし
-function nearby() {
-  const p = me.root.position, sin = Math.sin(controls.view.yaw), cos = Math.cos(controls.view.yaw);
-  let best = null, bestD = Infinity;
-  for (const s of spots) {
-    const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
-    if (s.hidden || d > s.r) continue;
-    const score = d * (1.5 - (-sin * dx - cos * dz) / (d + 0.01)); // 近くて、見ている方にある物をえらぶ
-    if (score < bestD) { best = s; bestD = score; }
-  }
-  return best;
-}
-let seated = null; // 座っている車
-const LEAVE = { label: '車からおりる', action: { leave: true } };
-function interact() {
-  const a = me && (seated ? LEAVE : nearby())?.action;
-  if (!a) return;
-  controls.stop();
-  if (a.seat) { // 車の運転席
-    seated = a.seat;
-    Object.assign(controls.view, { yaw: a.seat.yaw, pitch: 0.06 });
-    return;
-  }
-  if (a.leave) { seated = null; return; }
-  if (a.talk) return talk(`${a.talk.name}「${a.talk.next()}」`);
-  a.run?.();
-  const text = typeof a.say === 'function' ? a.say() : a.say;
-  say(me, text);
-  talk(text);
-}
-$('act').onclick = () => { $('act').blur(); interact(); };
+let seated = null; // 座っている車(今は使わない。見回るだけ)
 
 // ---- 操作 ----
 function doEmote(kind) {
@@ -283,7 +239,6 @@ const controls = createControls({
     if (code === 'KeyH' && controls.view.free) return $('hud').classList.toggle('clean');
     if (controls.view.free) return;
     if (code === 'Enter') return openChat();
-    if (code === 'KeyE') return interact();
     if (code === 'Space') { if (!seated) physics.jump(me.root.position); return; }
     if (code === 'Escape') $('guide').hidden = true;
       const emotes = { Digit1: 'yahoo', Digit2: 'sit', Digit3: 'wave' };
@@ -294,12 +249,12 @@ const paintQuality = () => {
   $('soft').textContent = ['ぼかし なし', 'ぼかし 弱', 'ぼかし 強'][soft];
   $('soft').classList.toggle('on', soft > 0);
   $('quality').classList.toggle('on', quality);
-  $('view').style.filter = quality ? '' : `${soft ? `blur(${soft * 0.5}px) ` : ''}contrast(1.14) saturate(${TIMES[timeIndex].night ? 0.76 : 1.02})`; // 映像効果なしでも色が薄くならないように
+  $('view').style.filter = quality || !soft ? '' : `blur(${soft * 0.5}px)`;
 };
 paintQuality();
 $('quality').onclick = () => {
   quality = !quality;
-  localStorage.setItem('quality2', quality);
+  localStorage.setItem('quality3', quality);
   paintQuality();
   $('quality').blur();
 };
@@ -461,18 +416,30 @@ $('start').onsubmit = (e) => {
 // ---- 毎フレーム ----
 const R = 0.36; // 体の半径
 const vel = { x: 0, z: 0 };
-const gaze = { yaw: 0, pitch: 0.02, tall: 1.6, bob: 0, step: 0 };
+const gaze = { yaw: 0, pitch: 0.02, tall: 1.6, bob: 0, step: 0, land: 0 };
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // ゆれが苦手な人の設定に合わせる
 let stuck = 0;
 function walk(dt) {
-  const p = me.root.position, want = controls.direction(p, dt);
-  // 急に動いたり止まったりせず、少し勢いがつく
-  const k = 1 - Math.exp(-dt * (want ? 14 : 18));
+  const p = me.root.position;
+  let want = controls.direction(p, dt);
+  const air = physics.body.air;
+  if (want) {
+    // 坂: 上りは遅く、下りは少し速い。田んぼの泥の中は足を取られる
+    const rise = physics.slope(p, want.x, want.z);
+    let pace = rise > 0 ? 1 / (1 + rise * 1.8) : 1 + Math.min(0.12, -rise * 0.25);
+    if (paddyAt(p.x, p.z) && p.y < height(p.x, p.z) + 0.05) pace *= 0.5;
+    want = { x: want.x * pace, z: want.z * pace };
+  }
+  // 急に動いたり止まったりせず、少し勢いがつく。空中では向きをほとんど変えられない
+  const k = 1 - Math.exp(-dt * (air ? 1.5 : want ? 14 : 18));
   vel.x += ((want ? want.x : 0) - vel.x) * k;
   vel.z += ((want ? want.z : 0) - vel.z) * k;
-  if (!want && Math.hypot(vel.x, vel.z) < 0.05) vel.x = vel.z = 0;
+  if (!want && !air && Math.hypot(vel.x, vel.z) < 0.05) vel.x = vel.z = 0;
   const x0 = p.x, z0 = p.z;
   physics.move(p, vel.x * dt, vel.z * dt, R);
+  // 腰より高い段(石垣や台)は、歩いては上れない。とべば少しの段には乗れる
+  if (floorY(p.x, p.z) - p.y > 0.6) { p.x = x0; p.z = z0; }
+  toys.kick(p, vel, R);
   // 動物やほかの人とは重ならない
   for (const a of life.walkers) bump(p, a.g.position, a.r + R);
   for (const o of crowd.people.values()) bump(p, o.root.position, 0.7);
@@ -509,7 +476,7 @@ function bump(p, q, min) {
 }
 
 // 重いときは画面の細かさを自動で下げる
-let frames = 0, spent = 0, last = performance.now(), frame = 0;
+let frames = 0, spent = 0, last = performance.now(), frame = 0, shadowEvery = 3;
 let playing = false, slow = 0, settled = performance.now() + 6000;
 function tune() {
   const now = performance.now(), gap = now - last;
@@ -517,30 +484,35 @@ function tune() {
   if (me && !playing) { playing = true; settled = now + 6000; } // 遊び始めの準備の重さは数えない
   if (gap > 700 || document.hidden || now < settled) return; // 隠れた画面は1秒1コマに間引かれるので数えない
   spent += gap;
-  if (++frames < 60 && spent < 2000) return;
+  if (++frames < 40 && spent < 1200) return;
   const fps = (frames * 1000) / spent;
   frames = spent = 0;
-  // 重いときは、まず映像効果と遠くの描き込みから減らす
-  slow = fps < 24 && ratio <= 0.65 ? slow + 1 : 0; // 読み込み直後の一時的な重さでは切らない
-  if (slow >= 6 && (quality || reach > 1)) {
+  // カクカクが2回続いたら、一段ずつ軽くする: 映像効果 → 遠くの描き込み → 画面の細かさ → 影 → 描く距離
+  const want = light ? 27 : 40;
+  slow = fps < want ? slow + 1 : 0;
+  if (slow < 2) {
+    // 余裕があるときだけ、少しずつ細かく戻す(省電力で30コマに制限される端末もある)
+    if (fps > (ratio < SOFT_START[soft] ? 28.5 : 52) && ratio < SOFT_TOP[soft]) { ratio = Math.min(SOFT_TOP[soft], ratio + 0.05); renderer.setPixelRatio(ratio); resize(); }
+    return;
+  }
+  slow = 0;
+  if (quality) {
     quality = false;
-    reach = 1;
+    try { localStorage.setItem('quality3', false); } catch {} // 次に開いたときも軽い設定で始める
     paintQuality();
     return;
   }
-  // 画面を粗くしてもまだ重いときは、影を消し、次に描く距離を縮める
-  if (fps < 22 && ratio <= 0.66) {
-    const suns = scene.children.filter((o) => o.isDirectionalLight);
-    if (suns[0].castShadow) for (const sun of suns) sun.castShadow = false;
-    else reach = 0.6;
-    quality = false;
+  if (reach > 1) { reach = 1; return; }
+  const floor = 0.5;
+  if (ratio > floor + 0.01) {
+    ratio = Math.max(floor, ratio - (fps < want * 0.6 ? 0.25 : 0.12));
+    renderer.setPixelRatio(ratio);
+    resize();
+    return;
   }
-  const next = fps < 26 ? Math.max(quality || reach > 1 ? 0.6 : 0.5, ratio - (fps < 15 ? 0.3 : 0.15)) : fps > (ratio < SOFT_START[soft] ? 28.5 : 50) // 省電力で30コマに制限される端末もある
-    ? Math.min(SOFT_TOP[soft], ratio + 0.1) : ratio;
-  if (next === ratio) return;
-  ratio = next;
-  renderer.setPixelRatio(ratio);
-  resize();
+  // 影は消さずに描き直す回数を減らす(消すと描き方を全部作り直すので、数秒止まってしまう)
+  if (shadowEvery < 8) { shadowEvery = 8; return; }
+  reach = Math.max(0.55, reach - 0.2);
 }
 
 // 建物の中にいるか
@@ -555,6 +527,9 @@ const wild = createWild(scene, obstacles, light);
 await breathe(68);
 const physics = createPhysics({ obstacles, shapes: kit.shapes, floorY });
 kit.shapes.length = 0; // 判定を作り終えたら不要
+// けると転がるボールと空き缶(校庭、公園、駅前、交番の前)
+const toys = createToys(scene, physics, floorY, (z) => THREE.MathUtils.lerp(84, 152, THREE.MathUtils.smoothstep(z, 64, 100)) - 3);
+for (const [kind, x, z] of [['ball', -92, 312], ['ball', -84, 322], ['ball', -34, 160], ['ball', 18, 30], ['can', 4.5, 203.5], ['can', -12.5, 204], ['can', 6.8, 197], ['can', -30, 150]]) toys.add(kind, x, z);
 const mirrors = createMirrors(scene, renderer, kit.mirrors, light);
 const showMe = () => {
   if (!me) return () => {};
@@ -606,7 +581,7 @@ function prepare(budget, now = false) {
 }
 
 const clock = new THREE.Clock();
-const eye = new THREE.Vector3(), look = new THREE.Vector3(), focus = new THREE.Vector3();
+const eye =new THREE.Vector3(), look = new THREE.Vector3(), focus = new THREE.Vector3();
 let sendTimer = 0;
 const tick = () => {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -624,7 +599,10 @@ const tick = () => {
     }
     if (!controls.view.free) me.root.rotation.y = controls.view.yaw + Math.PI; // 体はいつも見ている向き
     const p = me.root.position;
-    physics.stand(p, dt);
+    const landed = physics.stand(p, dt);
+    if (landed > 2.5 && !CALM) gaze.land = Math.min(0.32, gaze.land + (landed - 2) * 0.05); // 着地でひざが沈む
+    gaze.land += (0 - gaze.land) * (1 - Math.exp(-dt * 7));
+    toys.update(dt);
     animatePerson(me, moving, dt);
     if ((sendTimer += dt) > crowd.pace * 0.8) { sendTimer = 0; net.move(p.x, p.z, me.root.rotation.y); }
     crowd.update(dt, camera.position);
@@ -649,7 +627,7 @@ const tick = () => {
       gaze.pitch += (pitch - gaze.pitch) * ease(42);
       const sway = Math.sin(gaze.step) * 0.016 * gaze.bob, dip = Math.cos(gaze.step * 2) * 0.022 * gaze.bob, breath = CALM ? 0 : Math.sin(t * 1.5) * 0.004;
       if (seated) camera.position.copy(seated.eye);
-      else camera.position.set(p.x + Math.cos(gaze.yaw) * sway, p.y + gaze.tall + dip + breath, p.z - Math.sin(gaze.yaw) * sway);
+      else camera.position.set(p.x + Math.cos(gaze.yaw) * sway, p.y + gaze.tall + dip + breath - gaze.land, p.z - Math.sin(gaze.yaw) * sway);
       const { yaw: gy, pitch: gp } = gaze;
       camera.lookAt(look.set(camera.position.x - Math.sin(gy) * Math.cos(gp), camera.position.y - Math.sin(gp), camera.position.z - Math.cos(gy) * Math.cos(gp)));
     }
@@ -663,9 +641,6 @@ const tick = () => {
     marker.visible = !!controls.target;
     const goal = controls.target;
     if (goal) marker.position.set(goal.x, floorY(goal.x, goal.z) + 0.15, goal.z);
-    const near = seated ? LEAVE : nearby();
-    $('act').hidden = !near || controls.view.free;
-    if (near) $('act').textContent = `${near.label}${light ? '' : ' (E)'}`;
   } else {
     camera.position.set(Math.sin(t * 0.05) * 14, 15, 62);
     camera.lookAt(0, 4, -20);
@@ -679,9 +654,12 @@ const tick = () => {
   sky.update(t, camera, focus);
   tune();
   camera.updateMatrixWorld();
+  // 位置の計算は1コマに1回だけ(鏡や映像効果で何度も描くときも使い回す)
+  scene.matrixWorldAutoUpdate = false;
+  scene.updateMatrixWorld();
   mirrors.update(camera, frame, showMe);
   prepare(me ? 4 : 25);
-  renderer.shadowMap.needsUpdate = frame++ % 3 === 0;
+  renderer.shadowMap.needsUpdate = frame++ % shadowEvery === 0;
   if (quality) effects.render(t);
   else renderer.render(scene, camera);
 };
@@ -703,6 +681,8 @@ town.lampsOn(true);
 effects.warm(quality);
 town.lampsOn(false);
 fresh = false;
+// 町じゅうの材質の下ごしらえも待ち画面のうちに済ませる(初めて町へ入ったときに止まらないように)
+try { await renderer.compileAsync(scene, camera); } catch { /* できない端末は、そのまま進む */ }
 // 最初の数コマは重いので、待ち画面のうちに描いておく
 for (let i = 0; i < 4; i++) {
   progress(96 + i);

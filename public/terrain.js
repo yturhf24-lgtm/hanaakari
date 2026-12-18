@@ -36,10 +36,11 @@ export const ROADS = [
   { type: 'dirt', pts: [[-27, 14], [-12, 11], [0, 12], [14, 13], [40, 12], [74, 16]] },
   { type: 'dirt', pts: [[1, 45], [-20, 48], [-46, 52]] },
   { type: 'street', pts: [[0, 72], [1, 92], [0, 112]] },
-  { type: 'main', pts: [[-146, 118], [-104, 110], [-60, 114], [0, 112], [30, 112], [70, 114], [146, 122]] },
+  // 谷を通りぬける県道。両はしは山のトンネルへ入る
+  { type: 'main', pts: [[-155, 119.8], [-146, 118], [-104, 110], [-60, 114], [0, 112], [30, 112], [70, 114], [146, 122], [155, 123]] },
   { type: 'street', pts: [[0, 112], [-3, 140], [2, 170], [0, 196], [0, 209]] },
-  { type: 'street', pts: [[-3, 140], [-30, 146], [-52, 138], [-84, 150], [-118, 146], [-146, 146]] },
-  { type: 'dirt', pts: [[-52, 138], [-50, 178], [-68, 204], [-93, 206]] },
+  { type: 'street', pts: [[-3, 140], [-30, 146], [-52, 138], [-84, 150], [-118, 146], [-134, 136], [-140, 117.2]] }, // 西のはしで県道に出る
+  { type: 'dirt', pts: [[-52, 138], [-50, 178], [-68, 204], [-93, 206], [-118, 212]] },
   { type: 'dirt', pts: [[2, 170], [-24, 182], [-50, 178]] },
   { type: 'dirt', pts: [[-84, 150], [-92, 118], [-90, 112]] },  // 踏切を渡って学校へ
   { type: 'street', pts: [[30, 112], [33, 150], [36, 195], [36, 232], [36, 270]] },
@@ -47,7 +48,13 @@ export const ROADS = [
   // 線路の南と町の西の住宅地
   { type: 'street', pts: [[88, 270], [88, 304], [86, 344]] },
   { type: 'street', pts: [[52, 306], [88, 304], [128, 307]] },
-  { type: 'street', pts: [[54, 343], [86, 344], [126, 342]] },
+  { type: 'street', pts: [[54, 343], [86, 344], [127.5, 342]] },
+  // 住宅地をかこむ道。南は山の林道へ続く
+  { type: 'street', pts: [[52, 270], [52, 306], [54, 343], [55, 356]] },
+  { type: 'street', pts: [[128, 270], [128, 307], [127.5, 342], [129, 356]] },
+  { type: 'dirt', pts: [[55, 356], [58, 368], [52, 384], [46, 400]] },
+  { type: 'dirt', pts: [[129, 356], [138, 366], [150, 376], [166, 384]] },
+  { type: 'dirt', pts: [[-116, 270], [-132, 276], [-146, 290], [-164, 296]] }, // 学校の西から山へ
   { type: 'street', pts: [[-118, 146], [-120, 180], [-118, 212]] },
   // 丘をのぼる坂道
   { type: 'street', pts: [[24, 113], [34, 128], [52, 136], [88, 134], [118, 140], [126, 156], [112, 166], [90, 152], [68, 150], [52, 164], [56, 186], [74, 194], [96, 186], [98, 172], [88, 166]] },
@@ -263,10 +270,24 @@ function node(ix, iz) {
   if (GRID.y[k] !== GRID.y[k]) GRID.y[k] = surface(GRID.x0 + ix * GRID.step, GRID.z0 + iz * GRID.step);
   return GRID.y[k];
 }
+// 県道のトンネルの入り口。x は入り口の面、s は山のある側
+export const ROAD_TUNNELS = [{ x: -154.5, z: 119.7, s: -1 }, { x: 154.5, z: 123, s: 1 }];
+const tunnelHill = (x, z) => {
+  let h = 0;
+  for (const t of ROAD_TUNNELS) {
+    const depth = t.s * (x - t.x), side = Math.abs(z - t.z);
+    const hole = (1 - smooth(side, 5.4, 7.4)) * (1 - smooth(depth, 10, 12)); // トンネルの中は土を入れない(天井でふさぐ)
+    // 手前は、ななめの袖の壁の外がわだけ山にする
+    const e = depth >= 0 ? depth : Math.min(side - 9.8 + 0.46 * depth, 9 + depth * 1.2);
+    h += smooth(e, -0.3, 5) * (1 - smooth(side, 9, 34)) * (11 + smooth(depth, 5, 30) * 14) * (1 - hole);
+  }
+  return h;
+};
 function surface(x, z) {
   const rail = Math.abs(z - RAIL_Z), tunnel = smooth(Math.abs(x), 156.5, 160);
-  if (rail >= 9 || tunnel >= 1) return ground(x, z);
-  return ground(x, z) * lerp(smooth(rail, 4, 9), 1, tunnel); // 線路の所は平ら。トンネルから先は山
+  const hill = Math.abs(x) > 145 ? tunnelHill(x, z) : 0;
+  if (rail >= 9 || tunnel >= 1) return ground(x, z) + hill;
+  return ground(x, z) * lerp(smooth(rail, 4, 9), 1, tunnel) + hill; // 線路の所は平ら。トンネルから先は山
 }
 // 敷地の高さ: 前の道より大きく沈んだり、見上げるほど高くなったりしないようにする
 function level(l) {
@@ -346,9 +367,11 @@ function groundTexture() {
 }
 
 // 草地の色。地面と草の葉で同じ色を使い、なじませる
-const TONES = [0x4d762b, 0x78893a, 0x375f27].map((c) => new THREE.Color(c));
+// 夏の草地: くすんだ緑に、黄ばんだ所・濃い所・枯れ草のまじる所がむらになる(写真の草地は一色ではない)
+const TONES = [0x4c7234, 0x76893f, 0x365a28, 0x9a8f5e].map((c) => new THREE.Color(c));
 export function groundTint(x, z, c) {
   c.copy(TONES[0]).lerp(TONES[1], smooth(fbm(x / 7, z / 7), 0.35, 0.75));
+  c.lerp(TONES[3], smooth(fbm(x / 23 + 7, z / 23), 0.62, 0.88) * 0.2); // 夏は枯れ草が少ない
   return c.lerp(TONES[2], smooth(noise(x / 2.3, z / 2.3), 0.55, 0.9) * 0.6);
 }
 
@@ -369,6 +392,7 @@ export function createTerrain(light) {
     groundTint(x, z, c);
     const width = lerp(84, 152, smooth(z, 64, 100));
     const out = Math.max(Math.abs(x) - width, -84 - z, z - 370);
+    { const hd = Math.hypot(x - HILL.x, z - HILL.z); if (hd > 14 && hd < 56) c.lerp(other.set(0x3a4724), (smooth(hd, 14, 20) - smooth(hd, 50, 56)) * 0.7); } // 丘の林の下
     if (out > -8) c.lerp(other.set(0x26331a).lerp(new THREE.Color(0x3a4522), fbm(x / 18, z / 18)), smooth(out, -8, 6)); // 林の下は暗い
     if (slopeY < 0.82) c.lerp(other.set(out > 8 ? 0x3b4a32 : x < -27 && z < 36 ? 0x8a8578 : 0x55702f), smooth(0.82 - slopeY, 0, 0.25)); // 石垣は棚田だけ
   const road = nearestRoad(x, z);
@@ -602,6 +626,60 @@ export function createRoads() {
   for (const [x, z, dx, dz, w] of [[-6, 112, 1, 0, 6], [36, 112.5, 1, 0, 6], [0.3, 189, 0, 1, 3.4], [36, 263, 0, 1, 3.4], [-92, 270, 1, 0, 3.4]]) {
     for (let o = -w / 2 + 0.3; o <= w / 2 - 0.3; o += 0.55) mark(x, z, dx, dz, 1.7, o, 0.24);
   }
+  // 道に書かれた文字と記号(止まれ・30・ひし形)。縦に長くのばして書くのは本物と同じ
+  const lettering = (draw, cw, ch) => {
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+    draw(g, cw, ch);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const m = paint.clone();
+    m.onBeforeCompile = paint.onBeforeCompile;
+    m.map = tex; m.alphaTest = 0.5; m.transparent = false;
+    m.customProgramCacheKey = () => 'roadText';
+    return { m, list: [] };
+  };
+  const stretched = (g, word, w, h) => { g.save(); g.scale(1, h / w * 0.95); g.font = `bold ${w / word.length * 0.92}px "Hiragino Sans","Yu Gothic","Meiryo",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, w / 2, (h / 2) / (h / w * 0.95)); g.restore(); };
+  const stopText = lettering((g, w, h) => stretched(g, '止まれ', w, h), 512, 512);
+  const speed = lettering((g, w, h) => { stretched(g, '40', w, h); }, 256, 512);
+  const diamond = lettering((g, w, h) => { g.lineWidth = w * 0.09; g.beginPath(); g.moveTo(w / 2, h * 0.04); g.lineTo(w * 0.95, h / 2); g.lineTo(w / 2, h * 0.96); g.lineTo(w * 0.05, h / 2); g.closePath(); g.stroke(); }, 256, 512);
+  // fx,fz = 読む人(運転する人)の進む向き
+  const write = (kind, x, z, fx, fz, width, length) => {
+    const geo = new THREE.PlaneGeometry(width, length, 4, 6).rotateX(-Math.PI / 2).rotateY(Math.atan2(-fx, -fz)).translate(x, 0, z);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)) + 0.112);
+    kind.list.push(geo);
+  };
+  for (const t of THROATS) { // 大きい道へ出る手前の「止まれ」
+    if (t.other.type !== 'main') continue;
+    const d = t.wS + t.r + 3.2;
+    write(stopText, t.x + t.dr[0] * d, t.z + t.dr[1] * d, -t.dr[0], -t.dr[1], 1.8, 3.2);
+  }
+  const pref = ROADS.find((r) => r.type === 'main');
+  const along = (x) => { // 県道の上で x の所の位置と向き
+    for (let i = 1; i < pref.pts.length; i++) {
+      const [ax, az] = pref.pts[i - 1], [bx, bz] = pref.pts[i];
+      if (x < ax || x > bx) continue;
+      const k = (x - ax) / (bx - ax), l = Math.hypot(bx - ax, bz - az);
+      return { z: az + (bz - az) * k, tx: (bx - ax) / l, tz: (bz - az) / l };
+    }
+  };
+  const lane = ROAD_WIDTH.main / 4;
+  for (const [x, dir, kind, len] of [[-120, 1, speed, 4.2], [120, -1, speed, 4.2], [-38, 1, diamond, 3.6], [-30, 1, diamond, 3.6], [68, -1, diamond, 3.6], [60, -1, diamond, 3.6]]) {
+    const f = along(x);
+    if (!f) continue;
+    const fx = f.tx * dir, fz = f.tz * dir; // 左側通行: 進む向きの左の車線
+    write(kind, x + fz * lane, f.z - fx * lane, fx, fz, kind === speed ? 1.5 : 1.3, len);
+  }
+  for (const k of [stopText, speed, diamond]) {
+    if (!k.list.length) continue;
+    const mesh = new THREE.Mesh(mergeGeometries(k.list), k.m);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
   return group;
 }
 // 道にそった白線。ほかの道の上と、わき道の入り口では切る。dash は点線の1本の長さ
@@ -664,8 +742,30 @@ export function createWater() {
   const group = new THREE.Group();
   const normals = rippleNormals();
   const paddyNormals = normals.clone();
-  const river = new THREE.MeshStandardMaterial({ color: 0x3f7470, roughness: 0.08, metalness: 0.55, transparent: true, opacity: 0.85, normalMap: normals, normalScale: new THREE.Vector2(0.35, 0.35) });
-  const paddy = new THREE.MeshStandardMaterial({ color: 0x8c9a78, roughness: 0.04, metalness: 0.8, transparent: true, opacity: 0.7, normalMap: paddyNormals, normalScale: new THREE.Vector2(0.05, 0.05) });
+  // 山の川: 浅い所は底の石が透けて見え、深い所は緑がかる。ななめに見ると空が映る。瀬には白い波が流れる
+  const flowTime = { value: 0 };
+  const river = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0, transparent: true, depthWrite: false, normalMap: normals, normalScale: new THREE.Vector2(0.28, 0.28), envMapIntensity: 0.5 }); // 川面には空より、岸の林の暗さが映る
+  river.onBeforeCompile = (shader) => {
+    shader.uniforms.flowTime = flowTime;
+    shader.vertexShader = 'attribute float across; varying float vAcross; varying vec3 vRiver;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAcross = across; vRiver = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = `uniform float flowTime; varying float vAcross; varying vec3 vRiver;
+      float rHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float rNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rHash(i), rHash(i + vec2(1, 0)), f.x), mix(rHash(i + vec2(0, 1)), rHash(i + vec2(1, 1)), f.x), f.y); }
+      ` + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float deep = 1.0 - smoothstep(0.12, 0.46, abs(vAcross - 0.5));
+        deep *= 0.8 + 0.2 * rNoise(vRiver.xz * 0.15);
+        diffuseColor.rgb = mix(vec3(0.2, 0.22, 0.16), vec3(0.04, 0.13, 0.12), deep);
+        float riffle = rNoise(vec2(vRiver.x * 0.9 + flowTime * 1.6, vRiver.z * 3.2)) * 0.6 + rNoise(vec2(vRiver.x * 3.1 + flowTime * 2.4, vRiver.z * 7.0)) * 0.4;
+        float foam = smoothstep(0.74, 0.9, riffle) * smoothstep(0.55, 0.75, rNoise(vec2(vRiver.x * 0.08, vRiver.z * 0.3))) * (1.0 - deep * 0.6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.92), foam * 0.8);
+        diffuseColor.a = mix(0.12, 0.78, deep) + foam * 0.5;`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float fres = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 4.0);
+        gl_FragColor.a = clamp(gl_FragColor.a + fres * 0.35, 0.0, 1.0);`);
+  };
+  river.customProgramCacheKey = () => 'river2';
+  const paddy = new THREE.MeshStandardMaterial({ color: 0x3a3f2e, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.88, envMapIntensity: 0.8, normalMap: paddyNormals, normalScale: new THREE.Vector2(0.05, 0.05) });
 
   const flow = normals.clone();
   streams.water = new THREE.MeshStandardMaterial({ color: 0x3c5148, roughness: 0.1, metalness: 0.5, normalMap: flow, normalScale: new THREE.Vector2(0.3, 0.3) });
@@ -676,6 +776,7 @@ export function createWater() {
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) + riverZ(pos.getX(i)));
   const uv = geo.attributes.uv;
+  geo.setAttribute('across', new THREE.Float32BufferAttribute(Array.from({ length: uv.count }, (_, i) => uv.getY(i)), 1));
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 44, uv.getY(i) * 1.45);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, river);
@@ -689,6 +790,7 @@ export function createWater() {
     group,
     update(t) {
       normals.offset.set(t * 0.07, t * 0.02);
+      flowTime.value = t;
       paddyNormals.offset.set(t * 0.015, t * 0.01);
       flow.offset.set(t * 0.02, -t * 0.22);
     },

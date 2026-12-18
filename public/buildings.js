@@ -71,18 +71,50 @@ export function createBuildings(scene, kit) {
     solid(x, z, turn, 9.2, 7.4);
   }
 
+  // なまこ壁: 黒い平瓦を斜めに張り、目地を白いしっくいで盛り上げた格子(一枚の絵にして軽く)
+  const namako = (() => {
+    const c = document.createElement('canvas'), S = 512;
+    c.width = c.height = S;
+    const g = c.getContext('2d');
+    g.fillStyle = '#26282a'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i++) { // 瓦の色むらと汚れ
+      g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${Math.random() * 0.05})`;
+      g.fillRect(Math.random() * S, Math.random() * S, 20 + Math.random() * 60, 20 + Math.random() * 60);
+    }
+    g.save(); g.translate(S / 2, S / 2); g.rotate(Math.PI / 4);
+    const step = S / 4 / Math.SQRT2; // 1枚に横4つのひし形(つなぎ目が合う間かく)
+    for (let k = -12; k <= 12; k++) {
+      for (const [w, col] of [[17, '#7d7a72'], [12, '#d9d4c6'], [4, '#f2efe6']]) { // 盛り上がった目地: 影・白・光
+        g.fillStyle = col;
+        g.fillRect(k * step - w / 2 + (w === 17 ? 3 : 0), -S, w, S * 2);
+        g.fillRect(-S, k * step - w / 2 + (w === 17 ? 3 : 0), S * 2, w);
+      }
+    }
+    g.restore();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 1.1);
+    tex.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 });
+  })();
   function kura(x, z, turn) {
     at(x, z, turn);
     box(5, 2.4, 4.4, M.stone, 0, -1.18, 0); // 坂でも浮かない土台
-    box(5, 1.3, 4.4, M.black, 0, 0.65, 0);
-    for (let i = -2; i <= 2; i++) box(0.12, 1.55, 0.06, M.white, i, 0.65, 2.23, 0, 0, 0.6);
+    box(5.04, 1.3, 4.44, namako, 0, 0.65, 0);
+    box(5.16, 0.07, 4.56, M.tile, 0, 1.33, 0); // 水切り瓦
     box(4.9, 2.8, 4.3, M.plaster, 0, 2.6, 0);
     gable(6, 5.6, 1.6, 4, M.tile, M.plaster, 0.25);
     box(1.2, 1.9, 0.1, M.dark, 0, 1, 2.22);
+    // 入り口: 木の格子戸(鞘戸)と、左右に開いた厚いしっくいの扉
+    for (let k = -2; k <= 2; k++) box(0.05, 1.85, 0.05, M.wood, k * 0.24, 1, 2.29);
+    for (const y of [0.35, 1.0, 1.7]) box(1.16, 0.05, 0.05, M.wood, 0, y, 2.3);
+    for (const s of [-1, 1]) {
+      box(0.62, 1.96, 0.24, M.plaster, s * 1.12, 1.03, 2.44);
+      box(0.5, 1.84, 0.1, M.plaster, s * 1.12, 1.03, 2.6); // 段になった扉のふち
+    }
     box(1, 0.8, 0.14, M.black, 0, 3, 2.18);
     // なまこ壁は横と裏にも。扉の枠、開いた窓の扉、石段
-    for (let i = -2; i <= 2; i++) box(0.12, 1.55, 0.06, M.white, i, 0.65, -2.23, 0, 0, 0.6);
-    for (const s of [-1, 1]) for (let i = -1.6; i <= 1.7; i += 0.8) box(0.06, 1.55, 0.12, M.white, s * 2.53, 0.65, i, 0.6);
     box(1.5, 0.18, 0.2, M.white, 0, 2.06, 2.22);
     for (const s of [-1, 1]) {
       box(0.16, 2, 0.2, M.white, s * 0.68, 1.02, 2.22);
