@@ -11,7 +11,9 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 const MAX_PLAYERS = Math.min(1000, Number(process.env.MAX_PLAYERS) || 600);
 const MAX_PER_HOME = Number(process.env.MAX_PER_HOME) || 40; // 同じ回線から入れる人数(学校やスマホ回線は、大勢が同じ住所になる)
-const FAR = 2500;      // 遠くの人の動きを送る間隔(ミリ秒)
+// 遠くの人の動きを送る間隔(ミリ秒)。混むほど間をあけて、通信量を抑える(大勢で長く遊べるように)
+const farGap = (n) => (thrift ? 20000 : n <= 60 ? 2500 : n <= 200 ? 5000 : 10000);
+const FAR_MAX = 80;    // 遠くの人として送る人数の上限(近い順)。それより遠い人は、たまにまとめて
 const NEAR = 24;       // 細かく送る、近くの人の数
 const CROWD = 40;      // これより多いときは、おしゃべりは近くの人にだけ届く
 const HEAR = 60;       // その届くきょり(メートル)
@@ -48,10 +50,28 @@ const far2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
 // 動いた人の分だけを送る。近くの人は細かく、遠くの人はたまに
 // 近くの人の動きを送る間隔(ミリ秒)。混んでいるときや、サーバーが追いつかないときは長くする
+// 無料の通信量(月5GB)を超えると、その月はゲームが止まる。月の使用量を見積もり、超えそうなら節約する
+const BUDGET = (Number(process.env.BUDGET_GB) || 4.5) * 1e9; // 余裕を残して4.5GB
+const SPENT = path.join(os.tmpdir(), 'hanaakari-spent.json'); // 再起動しても月の使用量を覚えておく(消えたときは0から)
+const month = () => new Date().toISOString().slice(0, 7);
+let ledger = { month: month(), base: 0 }; // base: この月に、前に動いていたときまでに使った量
+try { const old = JSON.parse(fs.readFileSync(SPENT, 'utf8')); if (old.month === ledger.month) ledger.base = old.total; } catch { /* はじめて */ }
+const used = () => ledger.base + ws.stats.real();
+let thrift = 0; // 0: ふつう 1: 節約 2: 新しい人は入れない
+setInterval(() => {
+  if (ledger.month !== month()) ledger = { month: month(), base: -ws.stats.real() }; // 月が変わったら0から
+  try { fs.writeFileSync(SPENT, JSON.stringify({ month: ledger.month, total: used() })); } catch { /* 書けなくても動く */ }
+  const share = used() / BUDGET;
+  thrift = share > 0.97 ? 2 : share > 0.75 ? 1 : 0;
+}, 60000);
+
 let pace = 250, late = 0, due = 0;
+let near = 24; // 細かく送る近くの人の数(混むと減らす)
 function choosePace() {
-  const base = players.size <= 150 ? 250 : players.size <= 300 ? 400 : 600;
-  const next = late > 250 ? Math.min(1500, base * 2) : late > 80 ? base * 1.5 : base;
+  const n = players.size;
+  const base = thrift ? 1200 : n <= 60 ? 250 : n <= 150 ? 400 : n <= 300 ? 700 : 1000;
+  near = thrift ? 10 : n <= 200 ? NEAR : 14;
+  const next = late > 250 ? Math.min(2000, base * 2) : late > 80 ? base * 1.5 : base;
   if (next === pace) return;
   pace = next;
   broadcast('pace', pace);
@@ -59,20 +79,22 @@ function choosePace() {
 setInterval(choosePace, 3000);
 let beat = 0;
 const room = Buffer.alloc(1 + 1024 * 5);
-function deliver(p, list, kind) {
+const room2 = Buffer.alloc(1 + 1024 * 5);
+// 動いた人を詰める。近くの人と遠くの人は別の包みにするが、同じ回にまとめて1回で送る(送る回数が減るほど安い)
+function gather(p, list, buf, kind) {
   let n = 1;
   for (const q of list) {
     if (q === p || q.fresh || p.sent[q.slot] === q.version || slots[q.slot] !== q) continue;
     p.sent[q.slot] = q.version;
-    put(room, n, q);
+    put(buf, n, q);
     n += 5;
   }
-  if (n === 1) return;
-  room[0] = kind;
-  p.line.write(ws.frame(room.subarray(0, n)));
+  if (n === 1) return null;
+  buf[0] = kind;
+  return ws.frame(buf.subarray(0, n));
 }
 (function tick() {
-  const now = Date.now(), farEvery = Math.round(FAR / pace);
+  const now = Date.now(), farEvery = Math.max(1, Math.round(farGap(players.size) / pace));
   if (due) late += (Math.max(0, now - due) - late) * 0.1;
   due = now + pace;
   setTimeout(tick, pace);
@@ -84,9 +106,20 @@ function deliver(p, list, kind) {
   }
   for (const p of players) {
     if (p.hidden || p.line.backlog > 16384) continue; // 画面を見ていない人、通信が遅い人には、あとでまとめて
-    if ((beat + p.slot) % 5 === 0 || !p.near) p.near = [...players].filter((q) => q !== p).map((q) => [far2(p, q), q]).sort((a, b) => a[0] - b[0]).slice(0, NEAR).map((e) => e[1]);
-    deliver(p, p.near, 1);
-    if ((beat + p.slot) % farEvery === 0) deliver(p, players, 2);
+    if ((beat + p.slot) % 5 === 0 || !p.near) {
+      const order = [...players].filter((q) => q !== p).map((q) => [far2(p, q), q]).sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+      p.near = order.slice(0, near);
+      p.mid = order.slice(near, near + FAR_MAX);
+    }
+    const a = gather(p, p.near, room, 1);
+    let b = null;
+    if ((beat + p.slot) % farEvery === 0) {
+      p.farBeat = (p.farBeat || 0) + 1;
+      // 近めの遠い人は毎回、もっと遠い人は4回に1回だけ
+      b = gather(p, p.farBeat % 4 === 0 || players.size <= near + FAR_MAX ? players : p.mid, room2, 2);
+    }
+    if (a && b) p.line.write(Buffer.concat([a, b]));
+    else if (a || b) p.line.write(a || b);
   }
 })();
 // 静かなときも合図を送り、返事のない人は村を出たことにする
@@ -110,7 +143,7 @@ function connect(req, socket, head, url) {
   if (!line) return;
   let same = 0;
   for (const p of players) if (p.from === from) same++;
-  if (players.size >= MAX_PLAYERS || same >= MAX_PER_HOME) {
+  if (players.size >= MAX_PLAYERS || same >= MAX_PER_HOME || thrift === 2) { // 通信量が今月の上限ぎりぎりのときも、新しい人は待ってもらう
     line.write(ws.frame(JSON.stringify(['full', null])));
     return setTimeout(() => line.end(), 1000);
   }
@@ -204,6 +237,7 @@ function serve(req, res, pathname) {
         data = pack(file, stamp, data);
         headers['Content-Encoding'] = 'gzip';
       }
+      ws.stats.sent += data.length + 300; ws.stats.writes++; // ファイルを配った量も月の量に入れる
       res.writeHead(200, { ...headers, 'Content-Length': data.length });
       res.end(req.method === 'HEAD' ? undefined : data);
     });
@@ -216,7 +250,7 @@ http.createServer((req, res) => {
   res.on('error', () => {});
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch { return res.writeHead(400).end(); } // おかしな住所が来ても落ちない
-  if (url.pathname === '/stats') return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ people: players.size, pace, late: Math.round(late), sentMB: Math.round(ws.stats.sent / 1e5) / 10, hours: Math.round(process.uptime() / 360) / 10 }));
+  if (url.pathname === '/stats') return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ people: players.size, pace, late: Math.round(late), sentMB: Math.round(ws.stats.sent / 1e5) / 10, realMB: Math.round(ws.stats.real() / 1e5) / 10, monthGB: Math.round(used() / 1e7) / 100, thrift, hours: Math.round(process.uptime() / 360) / 10 }));
   serve(req, res, url.pathname);
 }).on('upgrade', (req, socket, head) => {
   socket.on('error', () => {});

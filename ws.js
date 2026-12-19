@@ -2,7 +2,10 @@
 const crypto = require('crypto');
 
 const MAX_MESSAGE = 1000; // 受け取る1通の大きさの上限
-const stats = { sent: 0 };
+// sent: 送った中身の量。writes: 送った回数(1回ごとに、暗号化と通信の包みで約90バイト余分にかかる)
+const stats = { sent: 0, writes: 0 };
+const WRAP = 90;
+stats.real = () => stats.sent + stats.writes * WRAP; // 公開先で数えられる量の見積もり
 
 // 送る形に包む。同じ知らせを大勢に送るときは、一度だけ包んで使い回す
 function frame(data, code = typeof data === 'string' ? 1 : 2) {
@@ -31,6 +34,7 @@ function accept(req, socket, head, { message, close }) {
       if (!open) return;
       if (socket.writableLength > 512 * 1024) return line.end(); // 通信が詰まったままの人は切る
       stats.sent += packet.length;
+      stats.writes++;
       socket.write(packet);
     },
     end() { if (open) { open = false; socket.destroy(); close(); } },
