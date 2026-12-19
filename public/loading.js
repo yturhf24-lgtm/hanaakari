@@ -28,6 +28,16 @@ export function failed(error) {
     why.id = 'why';
     const where = String(error?.stack || '').split('\n').find((l) => /\.js/.test(l)) || '';
     why.textContent = `${error?.name || 'Error'}: ${error?.message || error}  ${where.replace(/^.*\//, '').replace(/[()]/g, '').trim()}  [${navigator.userAgent.match(/(iPad|iPhone|Mac|Android|Windows)[^;)]*/)?.[0] || ''}]`;
+    // 3D(WebGL)が使えないとき: iPhone・iPad のロックダウンモードでよく起きる。直し方を出す
+    if (/WebGL/i.test(String(error?.message || error))) {
+      button.textContent = 'この端末では3Dが使えません';
+      const apple = /iPad|iPhone|Macintosh/.test(navigator.userAgent);
+      why.textContent = apple
+        ? 'ロックダウンモードがオンだと、3Dの絵(WebGL)が使えません。Safariのアドレスの左の「ぁあ」→「Webサイトの設定」で、このサイトだけロックダウンモードをオフにすると遊べます。'
+        : 'ブラウザで3Dの絵(WebGL)がオフになっています。ブラウザの設定で「ハードウェアアクセラレーション」をオンにするか、別のブラウザで開いてください。';
+      why.style.fontSize = '14px';
+      button.onclick = () => location.reload();
+    }
     why.style.cssText = 'margin-top:10px;font-size:12px;line-height:1.4;color:#ffd7cf;word-break:break-all;max-width:90vw;user-select:text;-webkit-user-select:text';
     button.insertAdjacentElement('afterend', why);
   }
