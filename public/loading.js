@@ -22,4 +22,13 @@ export function failed(error) {
   button.disabled = false;
   button.type = 'button';
   button.onclick = () => location.reload();
+  // 原因が分かるように、エラーの中身を小さく出す(写真を撮って送ってもらえるように)
+  if (!document.getElementById('why')) {
+    const why = document.createElement('div');
+    why.id = 'why';
+    const where = String(error?.stack || '').split('\n').find((l) => /\.js/.test(l)) || '';
+    why.textContent = `${error?.name || 'Error'}: ${error?.message || error}  ${where.replace(/^.*\//, '').replace(/[()]/g, '').trim()}  [${navigator.userAgent.match(/(iPad|iPhone|Mac|Android|Windows)[^;)]*/)?.[0] || ''}]`;
+    why.style.cssText = 'margin-top:10px;font-size:12px;line-height:1.4;color:#ffd7cf;word-break:break-all;max-width:90vw;user-select:text;-webkit-user-select:text';
+    button.insertAdjacentElement('afterend', why);
+  }
 }
