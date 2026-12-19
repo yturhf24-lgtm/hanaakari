@@ -623,8 +623,10 @@ export function createRoads() {
     group.add(ribbon([[x - t.dr[1] * 1.45, z + t.dr[0] * 1.45], [x + t.dr[1] * 1.45, z - t.dr[0] * 1.45]], 0, 0.3, 0.12, paint, 1));
   }
   const mark = (x, z, dx, dz, length, offset, width) => group.add(ribbon([[x - (dx * length) / 2, z - (dz * length) / 2], [x + (dx * length) / 2, z + (dz * length) / 2]], offset, width, 0.12, paint, 1));
+  // 横断歩道: 本物と同じ、幅45cmの白い帯を45cmあけて並べる。長さは道の大きさで3mか2.5m
   for (const [x, z, dx, dz, w] of [[-6, 112, 1, 0, 6], [36, 112.5, 1, 0, 6], [0.3, 189, 0, 1, 3.4], [36, 263, 0, 1, 3.4], [-92, 270, 1, 0, 3.4]]) {
-    for (let o = -w / 2 + 0.3; o <= w / 2 - 0.3; o += 0.55) mark(x, z, dx, dz, 1.7, o, 0.24);
+    const n = Math.floor((w - 0.2) / 0.9) + 1, start = -((n - 1) * 0.9) / 2;
+    for (let i = 0; i < n; i++) mark(x, z, dx, dz, w > 4 ? 3 : 2.5, start + i * 0.9, 0.45);
   }
   // 道に書かれた文字と記号(止まれ・30・ひし形)。縦に長くのばして書くのは本物と同じ
   const lettering = (draw, cw, ch) => {

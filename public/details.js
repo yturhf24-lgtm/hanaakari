@@ -347,7 +347,13 @@ export function createDetails(kit, props, living, spots) {
     return g;
   };
   const holes = () => bake([0.152, -0.152].map((z) => [cube(0.11, 0.004, 0.03, 0, 0.0455, z), 0x1c1b19]));
-  const grate = () => bake([[cube(0.585, 0.02, 0.34, 0, -0.03, 0), 0x0d0d0d], ...Array.from({ length: 11 }, (_, i) => [cube(0.012, 0.03, 0.34, -0.275 + i * 0.055, 0.03, 0), 0x6e7374]), ...[-0.16, 0, 0.16].map((z) => [cube(0.585, 0.022, 0.012, 0, 0.032, z), 0x6e7374])]);
+  // 鉄のグレーチング: 下には水と泥、たまった落ち葉が見える。格子はさびた鉄色
+  const grate = () => bake([
+    [cube(0.585, 0.02, 0.34, 0, -0.06, 0), 0x1a1712], // 溝の底の泥水
+    ...[[-0.18, 0.05, 0x5a4326], [0.09, -0.08, 0x6b5530], [0.2, 0.1, 0x4a3a22], [-0.05, -0.02, 0x3d4a24]].map(([x, z, c]) => [cube(0.09, 0.006, 0.06, x, -0.045, z), c]), // 落ち葉
+    ...Array.from({ length: 11 }, (_, i) => [cube(0.012, 0.03, 0.34, -0.275 + i * 0.055, 0.03, 0), i % 3 ? 0x5e5a54 : 0x6b5444]),
+    ...[-0.16, 0, 0.16].map((z) => [cube(0.585, 0.022, 0.012, 0, 0.032, z), 0x5e5a54]),
+  ]);
   for (const road of ROADS) {
     if (road.type === 'dirt') continue;
     const off = ROAD_WIDTH[road.type] / 2 + 0.25;
@@ -396,8 +402,11 @@ export function createDetails(kit, props, living, spots) {
     g.strokeStyle = '#6a7882'; g.lineWidth = 22; g.beginPath(); g.arc(w / 2, w / 2, w * 0.43, 0, 7); g.stroke();
     text(g, '仕切弁', w / 2, w / 2, 130, '#8c99a2');
   }, { glow: 0.01, night: 0.04 });
-  for (const m of [cover, valve]) { m.roughness = 0.92; m.color.set(0x8c8a86); m.envMapIntensity = 0.4; }
+  // 鋳物のふた: 模様が浮き出ていて、車にふまれた所は金属が光る
+  for (const m of [cover, valve]) { m.roughness = 0.55; m.metalness = 0.55; m.color.set(0x8c8a86); m.envMapIntensity = 0.7; m.bumpMap = m.map; m.bumpScale = 3; }
   const iron = tone(0x4a4845);
+  // ふたのまわりの、あとから埋め直した黒いアスファルト
+  const patch = new THREE.MeshStandardMaterial({ color: 0x3d3c39, roughness: 0.95, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   for (const road of ROADS) {
     if (road.type === 'dirt') continue;
     const main = road.type === 'main', side = main ? 1.5 : 0.35, top = main ? 0.118 : 0.098;
@@ -405,6 +414,7 @@ export function createDetails(kit, props, living, spots) {
       const x = cx - dz * side, z = cz + dx * side;
       if (Math.abs(z - RAIL_Z) < 8 || plaza(x, z)) return;
       onSlope(x, z, Math.atan2(-dz, dx), 0.7, 0.7);
+      put(new THREE.RingGeometry(0.34, 0.47, 30), patch, 0, top - 0.012, 0, -HALF);
       cyl(0.345, 0.345, 0.05, iron, 0, top - 0.03, 0, 0, 0, 0, 30);
       put(new THREE.CircleGeometry(0.325, 32), cover, 0, top, 0, -HALF);
       onSlope(x + dx * 1.7, z + dz * 1.7, Math.atan2(-dz, dx), 0.3, 0.3);

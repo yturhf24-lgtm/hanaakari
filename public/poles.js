@@ -51,12 +51,38 @@ export function createPoles(scene, kit, props) {
   // ピンがいし: 白い磁器のひだ
   const insulator = (x, y, z, k = 1) => { cyl(0.012, 0.012, 0.1 * k, galv, x, y, z, 0, 0, 0, 6); for (const [r, dy] of [[0.062, 0.06], [0.05, 0.1], [0.034, 0.14]]) cyl(r * 0.72 * k, r * k, 0.04 * k, china, x, y + dy * k, z, 0, 0, 0, 12); };
 
+  // コンクリート柱の肌: 雨だれのすじ、根元の泥と苔、型わくの継ぎ目、刻印。柱を一周する絵として巻く
+  const skin = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 1024;
+    const g = c.getContext('2d');
+    const rnd = (i) => { const v = Math.sin(i * 91.7 + 3.1) * 43758.5; return v - Math.floor(v); };
+    g.fillStyle = '#b9b7b0'; g.fillRect(0, 0, 256, 1024);
+    for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${rnd(i) > 0.5 ? '255,255,250' : '60,58,52'},${0.03 + rnd(i + 1) * 0.05})`; g.fillRect(rnd(i + 2) * 256, rnd(i + 3) * 1024, 2 + rnd(i + 4) * 18, 2 + rnd(i + 5) * 30); }
+    for (let i = 0; i < 70; i++) { // 上から流れた雨だれ
+      const x = rnd(i + 9) * 256, y0 = rnd(i + 10) * 300, len = 150 + rnd(i + 11) * 600;
+      const q = g.createLinearGradient(0, y0, 0, y0 + len); q.addColorStop(0, 'rgba(50,48,42,.16)'); q.addColorStop(1, 'rgba(50,48,42,0)');
+      g.fillStyle = q; g.fillRect(x, y0, 1.5 + rnd(i + 12) * 5, len);
+    }
+    const dirt = g.createLinearGradient(0, 1024, 0, 840); // 根元の泥はねと苔
+    dirt.addColorStop(0, 'rgba(70,64,48,.75)'); dirt.addColorStop(0.35, 'rgba(78,84,52,.35)'); dirt.addColorStop(1, 'rgba(78,74,60,0)');
+    g.fillStyle = dirt; g.fillRect(0, 840, 256, 184);
+    for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(60,70,40,${0.1 + rnd(i + 30) * 0.25})`; g.beginPath(); g.arc(rnd(i + 31) * 256, 1024 - rnd(i + 32) * rnd(i + 33) * 160, 1 + rnd(i + 34) * 4, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(70,68,62,.35)'; g.fillRect(126, 0, 2, 1024); // 型わくの継ぎ目
+    g.fillStyle = 'rgba(40,40,40,.55)'; g.font = 'bold 14px monospace'; g.textAlign = 'center'; // 刻印(地上1.5mあたり)
+    ['NC', '12-35', '2009', '◇'].forEach((t, i) => g.fillText(t, 64, 870 - i * 17));
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+  })();
   const TOP = 10.8;
   function pole(x, z, turn) {
     const n = count++;
     at(x, z, turn);
     const base = height(x, z);
-    cyl(0.1, 0.18, TOP + 0.8, M.concrete, 0, TOP / 2 - 0.4, 0, 0, 0, 0, 14); // 根元は土の中まで
+    cyl(0.1, 0.18, TOP + 0.8, skin, 0, TOP / 2 - 0.4, 0, 0, 0, 0, 14); // 根元は土の中まで
     cyl(0.07, 0.105, 0.05, galv, 0, TOP + 0.02, 0, 0, 0, 0, 14);
     const band = (y) => { cyl(0.135, 0.14, 0.05, galv, 0, y, 0, 0, 0, 0, 14); box(0.05, 0.06, 0.34, galv, 0, y, 0); };
     // 高圧の腕金と、ななめの支え

@@ -75,13 +75,32 @@ export function createStreets(kit, props, car, windowUnit, living) {
     props.text(g, '注', w / 2, h * 0.42, w * 0.72, '#c4261c');
     props.text(g, '意', w / 2, h * 0.72, w * 0.72, '#c4261c');
   });
+  // 管理者の札: 鏡の下の白い小さな板
+  const keeper = props.sign('mirror-keeper', 0.34, 0.12, (g, w, h) => {
+    g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, w, h);
+    props.text(g, '管理者 花灯り村', w / 2, h * 0.38, h * 0.3, '#2a2a2a');
+    props.text(g, 'No.' + 'カ-12', w / 2, h * 0.74, h * 0.24, '#555');
+  }, { glow: 0.03, night: 0.15, px: 256 });
+  // 鏡の背中: 浅いおわん形で、補強のすじが十字に入る(本物はFRPの成形品)
+  const shell = new THREE.SphereGeometry(1.1, 32, 6, 0, Math.PI * 2, 0, 0.45).rotateX(-HALF).translate(0, 0, 1.1 * Math.cos(0.45)); // ふちが鏡の位置、背中が少しうしろにふくらむ
+  const hood = new THREE.CylinderGeometry(0.5, 0.5, 0.16, 28, 1, true, -1.15, 2.3).rotateX(HALF).rotateZ(Math.PI); // 上半分だけの日よけ
   for (const [x, z, turn] of mirrors) {
     if (nearestRoad(x, z).edge < 0.7) continue;
     at(x, z, turn);
-    cyl(0.05, 0.06, 2.9, M.orange, 0, 1.45, 0, 0, 0, 0, 10);
-    cyl(0.47, 0.47, 0.1, M.orange, 0, 3.05, 0.07, HALF + 0.12, 0, 0, 28); // 鏡と同じ角度で下を向く
-    kit.mirror(0.88, 0.88, 0, 3.043, 0.126, 0.12, 0, { round: true, fov: 72, range: 26 });
-    plane(0.24, 0.9, caution, 0, 1.75, 0.065);
+    cyl(0.038, 0.038, 3.0, M.orange, 0, 1.5, 0, 0, 0, 0, 12);
+    cyl(0.042, 0.042, 0.04, M.orange, 0, 3.0, 0, 0, 0, 0, 12); // 柱の帽子
+    cyl(0.044, 0.044, 0.35, M.dark, 0, 0.17, 0, 0, 0, 0, 12); // 根元の泥はね
+    // 柱から鏡へ渡す金具: 柱をはさむバンドとボルト
+    for (const y of [2.82, 3.0]) { cyl(0.05, 0.05, 0.05, M.metal, 0, y, 0, 0, 0, 0, 12); box(0.05, 0.035, 0.12, M.metal, 0, y, 0.07); cyl(0.011, 0.011, 0.11, M.metal, 0, y, 0.07, 0, 0, HALF, 6); }
+    box(0.09, 0.3, 0.02, M.orange, 0, 2.95, 0.035, 0.12);
+    // 鏡の本体: 背中、ふち、日よけ。鏡と同じ角度で少し下を向く
+    const tilt = 0.12, cy = 3.05, cz = 0.16;
+    put(shell.clone(), M.orange, 0, cy, cz, tilt);
+    put(new THREE.TorusGeometry(0.455, 0.028, 8, 40), M.orange, 0, cy, cz + 0.012, tilt);
+    put(hood.clone(), M.orange, 0, cy + 0.015, cz + 0.06, tilt);
+    kit.mirror(0.86, 0.86, 0, cy - 0.002, cz + 0.02, tilt, 0, { round: true, fov: 72, range: 26 });
+    plane(0.34, 0.12, keeper, 0, cy - 0.56, 0.06);
+    plane(0.24, 0.9, caution, 0, 1.75, 0.045);
     obstacles.push({ x, z, r: 0.2 });
   }
 

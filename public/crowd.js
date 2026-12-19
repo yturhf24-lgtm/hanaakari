@@ -93,7 +93,10 @@ export function createCrowd(scene, max, floorY, light) {
       a.from = jump ? { x, z } : { x: p.x, z: p.z };
       a.to = { x, z };
       a.time = 0;
-      a.span = far ? 2.6 : this.pace * 1.2;
+      // 遠くの人の知らせは混み具合で間があく。前の知らせからの間に合わせて歩かせる
+      const now = performance.now() / 1000, gap = a.heard ? now - a.heard : 2.6;
+      a.heard = now;
+      a.span = far ? Math.min(12, Math.max(2.6, gap)) : this.pace * 1.2;
       a.turn = r;
     },
     update(dt, eye) {

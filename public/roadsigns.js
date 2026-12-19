@@ -32,9 +32,17 @@ export function createRoadSigns(kit, props, free) {
     geo.scale(size, size, 1);
     const m = sign(`rs-${key}`, 1, 1, (g, w) => { draw(g, w); wear(g, w, w, key.length * 7 + 3); }, { glow: 0.07, night: 0.5, px: 512 });
     m.userData.near = 'small';
+    m.roughness = 0.38; // 反射シートの、少しつやのある表面
     put(geo, m, 0, y, z);
-    put(geo.clone().rotateY(Math.PI), back, 0, y, z - 0.008); // うら
-    for (const dy of [-size * 0.22, size * 0.22]) { box(0.09, 0.03, 0.05, galv, 0, y + dy, z - 0.035); }
+    // うら: アルミ板の厚みと、ふちの折り返し
+    put(new THREE.ExtrudeGeometry(path[shape](), { depth: 0.01, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.006, bevelSegments: 1, curveSegments: 18 }).scale(size, size, 1), back, 0, y, z - 0.0145);
+    // 板のうらの補強の棒と、柱をはさむ金具(Uボルト)
+    box(0.05, size * 0.78, 0.018, back, 0, y, z - 0.026);
+    for (const dy of [-size * 0.25, size * 0.25]) {
+      box(0.11, 0.035, 0.035, galv, 0, y + dy, z - 0.04);
+      put(new THREE.TorusGeometry(0.037, 0.006, 6, 16, Math.PI).rotateX(-HALF), galv, 0, y + dy, 0); // 柱のうしろを回る
+      for (const s of [-1, 1]) cyl(0.008, 0.008, 0.02, galv, s * 0.04, y + dy, z - 0.02, HALF, 0, 0, 6); // ナット
+    }
   }
   // 日に焼けたむら、細かいさび、こすれ
   function wear(g, w, h, n) {
@@ -94,7 +102,8 @@ export function createRoadSigns(kit, props, free) {
       if (Math.abs(pz - RAIL_Z) < 6 || !free(px, pz, 0.2)) continue;
       at(px, pz, Math.atan2(-hx, -hz));
       cyl(0.032, 0.032, 3.3, galv, 0, 1.35, 0, 0, 0, 0, 12);
-      cyl(0.036, 0.036, 0.02, M.black, 0, 3.01, 0, 0, 0, 0, 12);
+      put(new THREE.SphereGeometry(0.036, 12, 6, 0, Math.PI * 2, 0, HALF), galv, 0, 3.0, 0); // 柱の丸い帽子
+      cyl(0.034, 0.034, 0.3, M.dark, 0, 0.2, 0, 0, 0, 0, 12); // 根元の泥はね
       cyl(0.09, 0.11, 0.08, M.concrete, 0, 0.02, 0, 0, 0, 0, 14);
       let top = 2.95;
       for (const name of names) { const [shape, size, draw] = FACES[name]; const half = size * (shape === 'triangle' ? 0.433 : shape === 'hexagon' ? 0.42 : 0.5); face(shape, size, name, draw, top - half); top -= half * 2 + 0.05; }
@@ -109,17 +118,7 @@ export function createRoadSigns(kit, props, free) {
   for (const t of THROATS) {
     const d = t.wS + t.r + 0.9;
     if (t.other.type === 'main') {
-      stand(t.x + t.dr[0] * d, t.z + t.dr[1] * d, -t.dr[0], -t.dr[1], ['stop']);
-      const q = d + 2.9, x = t.x + t.dr[0] * q, z = t.z + t.dr[1] * q; // 路面の文字
-      kit.onSlope(x, z, Math.atan2(t.dr[0], t.dr[1]), 1.4, 3);
-      const word = sign('rs-tomare', 1.3, 3.2, (g, w, h) => {
-        ['止', 'ま', 'れ'].forEach((c, i) => { g.save(); g.translate(w / 2, h * (0.17 + i * 0.33)); g.scale(1, 1.15); text(g, c, 0, 0, w * 0.72, '#d6d5cc'); g.restore(); });
-        g.globalCompositeOperation = 'destination-out';
-        for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(0,0,0,${0.2 + ((i * 37) % 60) / 100})`; g.beginPath(); g.arc((i * 791.3) % w, (i * 517.7) % h, 1 + (i % 4), 0, 7); g.fill(); }
-        g.globalCompositeOperation = 'source-over';
-      }, { glow: 0, night: 0, cut: true });
-      word.polygonOffset = true; word.polygonOffsetFactor = -6;
-      plane(1.3, 3.2, word, 0, 0.115, 0, -HALF, 0, 0);
+      stand(t.x + t.dr[0] * d, t.z + t.dr[1] * d, -t.dr[0], -t.dr[1], ['stop']); // 路面の「止まれ」は terrain.js で書く
     }
   }
   // 踏切の手前

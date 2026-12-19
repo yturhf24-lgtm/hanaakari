@@ -214,14 +214,30 @@ export function createLiving(scene, kit) {
     }
   }
 
+  // 郵便受け: 鉄の箱を角パイプの足に立てる。家ごとに色と形がちがう(銀・クリーム・こげ茶・古い赤)
+  const coat = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
+  const boxPaint = [coat(0xb9bcbb, 0.5, 0.35), coat(0xe6dfc8, 0, 0.4), coat(0x3b3029, 0, 0.45), coat(0xa8382c, 0, 0.6)];
+  const newsprint = coat(0xe8e4d8, 0, 0.9);
   function mailbox(x, z, base) {
-    const y = ground(x, z, base);
-    box(0.07, 0.9, 0.07, M.metal, x, y + 0.45, z);
-    round(0.4, 0.3, 0.24, 0.04, M.red, x, y + 1.02, z);
-    box(0.24, 0.025, 0.01, M.black, x, y + 1.08, z + 0.125);
-    box(0.46, 0.035, 0.3, M.metal, x, y + 1.19, z, 0.08); // 屋根
-    box(0.2, 0.09, 0.008, M.white, x, y + 0.98, z + 0.123); // 表札
-    cyl(0.014, 0.014, 0.02, M.metal, x + 0.13, y + 0.94, z + 0.128, HALF, 0, 0, 8); // つまみ
+    const y = ground(x, z, base), k = Math.abs(Math.round(x * 7 + z * 13)) % 4, paint = boxPaint[k];
+    const top = y + 1.12, w = k === 3 ? 0.36 : 0.32, h = k === 3 ? 0.36 : 0.4, d = 0.24;
+    // 足: 角パイプと、地面に埋めた台
+    box(0.05, top - h - y, 0.05, M.metal, x, y + (top - h - y) / 2, z);
+    box(0.16, 0.04, 0.16, M.concrete, x, y + 0.01, z);
+    box(0.12, 0.012, 0.12, M.metal, x, top - h - 0.006, z); // 箱を受ける台
+    // 箱
+    round(w, h, d, 0.012, paint, x, top - h / 2, z);
+    if (k === 3) box(w + 0.04, 0.03, d + 0.05, paint, x, top + 0.015, z, 0.06); // 古い型は屋根つき
+    // 前: 差し入れ口のふた、取り出し扉の合わせ目、ダイヤル錠、表札
+    const fz = z + d / 2;
+    box(w * 0.7, 0.05, 0.016, paint, x, top - 0.06, fz + 0.008, -0.12); // 少し浮いたふた
+    box(w * 0.7, 0.012, 0.004, M.black, x, top - 0.09, fz + 0.001); // ふたの下のすき間
+    for (const s of [-1, 1]) box(0.004, h - 0.14, 0.003, M.black, x + s * (w / 2 - 0.02), top - h / 2 - 0.04, fz + 0.001);
+    box(w - 0.04, 0.004, 0.003, M.black, x, top - h + 0.03, fz + 0.001);
+    cyl(0.022, 0.022, 0.012, M.paintBlack || M.black, x + w * 0.28, top - h * 0.55, fz + 0.006, HALF, 0, 0, 14);
+    cyl(0.01, 0.01, 0.016, M.metal, x + w * 0.28, top - h * 0.55, fz + 0.01, HALF, 0, 0, 8);
+    box(0.12, 0.04, 0.004, M.white, x - w * 0.12, top - h * 0.55, fz + 0.003); // 名前のシール
+    if ((Math.round(x * 3 + z)) % 3 === 0) box(0.18, 0.012, 0.09, newsprint, x, top - 0.05, fz + 0.03, -0.3); // 差しこまれたままの新聞
   }
 
   // 縁側でひと休み: 座布団、お盆、急須、湯のみ
